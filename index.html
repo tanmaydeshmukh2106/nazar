@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a0d11">
+<meta name="description" content="Nazar turns a spare Android phone into an on-device guardian that stops a toddler seconds before danger, whenever no adult is in reach.">
+<title>Nazar: a guardian for the seconds no one is watching</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0d11'/%3E%3Cpath d='M8 32c6-10 14-16 24-16s18 6 24 16c-6 10-14 16-24 16S14 42 8 32z' fill='none' stroke='%232dd4bf' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%232dd4bf'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<!-- Landing -->
+<section id="landing" class="screen">
+  <header class="top">
+    <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span>Nazar</a>
+    <span class="tag">Prototype</span>
+  </header>
+  <main class="land">
+    <section class="hero">
+      <h1>A guardian for the seconds no one is watching.</h1>
+      <p class="lead">Nazar turns a spare Android phone into an on-device guardian for one room. It predicts when a toddler is about to reach a balcony door, stove, stairs or water, checks whether an adult can step in, and speaks in the room before harm. No video leaves the phone.</p>
+    </section>
+
+    <section class="actions" aria-label="Try Nazar">
+      <button class="action primary" data-go="#/sim">
+        <span class="ic"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+        <span class="txt"><b>Watch the simulation</b><small>No camera needed. About 40 seconds of a home, with the real risk engine deciding every alert.</small></span>
+      </button>
+      <button class="action" data-go="#/guard">
+        <span class="ic"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+        <span class="txt"><b>Guard a room</b><small>Use this phone's camera. Best on a phone propped on a shelf, in Chrome.</small></span>
+      </button>
+      <button class="action" data-go="#/family">
+        <span class="ic"><svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></span>
+        <span class="txt"><b>Join as a family phone</b><small>Get alerts from a guardian phone and tap “I'm going”.</small></span>
+      </button>
+    </section>
+
+    <section class="block">
+      <h2>How it works</h2>
+      <ol class="steps4">
+        <li><b>Set up in a minute</b><span>Prop the phone up, box the hazards on screen, and lay an A4 sheet on the floor so distances come out in metres.</span></li>
+        <li><b>Guard quietly</b><span>On-device pose tracking places everyone on a floor map and measures how fast the child is closing in on each hazard.</span></li>
+        <li><b>Act before harm</b><span>When no adult can step in, the nearest family phone is alerted, then a voice says the child's name and a rhyme plays to draw them away.</span></li>
+        <li><b>Learn from near misses</b><span>Every event is kept as a stick-figure replay, never video, and turned into a daily summary with stricter rules to approve.</span></li>
+      </ol>
+    </section>
+
+    <section class="block">
+      <h2>The system</h2>
+      <figure class="arch">
+        <svg viewBox="0 0 960 330" role="img" aria-labelledby="archTitle">
+          <title id="archTitle">Fast path from camera and microphone to the risk engine and its actions; slow path from the event log to a language model that only advises</title>
+          <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8592a0"/></marker></defs>
+          <text x="20" y="28" class="al">Fast path, every frame: can raise an alarm</text>
+          <g class="bx"><rect x="20" y="48" width="110" height="60" rx="10"/><text x="75" y="83">Camera</text></g>
+          <g class="bx"><rect x="160" y="48" width="170" height="60" rx="10"/><text x="245" y="74">People and</text><text x="245" y="92">33-point pose</text></g>
+          <g class="bx"><rect x="360" y="48" width="160" height="60" rx="10"/><text x="440" y="74">Tracker and</text><text x="440" y="92">floor map in metres</text></g>
+          <g class="bx key"><rect x="550" y="40" width="170" height="76" rx="10"/><text x="635" y="70">Risk engine</text><text x="635" y="92" class="mono">S × P × A × G</text></g>
+          <g class="bx act"><rect x="760" y="34" width="180" height="40" rx="10"/><text x="850" y="59">Voice in the room</text></g>
+          <g class="bx act"><rect x="760" y="84" width="180" height="40" rx="10"/><text x="850" y="109">Family phones</text></g>
+          <g class="bx"><rect x="20" y="148" width="110" height="50" rx="10"/><text x="75" y="178">Microphone</text></g>
+          <g class="bx"><rect x="160" y="148" width="170" height="50" rx="10"/><text x="245" y="170">Sound cues: water,</text><text x="245" y="187">thud, crying</text></g>
+          <text x="20" y="250" class="al">Slow path: advises only</text>
+          <g class="bx slow"><rect x="360" y="262" width="160" height="56" rx="10"/><text x="440" y="285">Event log,</text><text x="440" y="302">keypoints only</text></g>
+          <g class="bx slow"><rect x="550" y="262" width="170" height="56" rx="10"/><text x="635" y="285">On-device</text><text x="635" y="302">language model</text></g>
+          <g class="bx slow"><rect x="760" y="262" width="180" height="56" rx="10"/><text x="850" y="285">Summary, answers,</text><text x="850" y="302">stricter rules</text></g>
+          <g class="ln">
+            <path d="M130 78H156"/><path d="M330 78H356"/><path d="M520 78H546"/>
+            <path d="M720 64L756 56"/><path d="M720 92L756 102"/>
+            <path d="M130 173H156"/><path d="M330 173C440 173 520 150 590 120"/>
+            <path d="M440 108V258"/><path d="M520 290H546"/><path d="M720 290H756"/>
+          </g>
+          <path d="M850 262C850 200 700 170 660 120" class="dash" marker-end="url(#ah)"/>
+          <text x="790" y="200" class="note">parent approves</text>
+        </svg>
+        <figcaption>Only the fast path can raise an alarm. The language model writes summaries, answers questions and proposes stricter rules; it never sounds or silences an alarm.</figcaption>
+      </figure>
+    </section>
+
+    <section class="block two">
+      <div>
+        <h2>The risk score</h2>
+        <p class="formula">R = S × P × A × G</p>
+        <ul class="defs">
+          <li><b>S</b> how serious the hazard is</li>
+          <li><b>P</b> the chance the child reaches it in the next few seconds, from distance and speed on the floor map</li>
+          <li><b>A</b> whether a crawler, walker or climber can get at it, so a crawling baby near the stove is not an alarm until they stand and reach up</li>
+          <li><b>G</b> 0.15 when an adult can step in, otherwise 1</li>
+        </ul>
+        <p class="muted">A silent notice goes out at 0.3 held for a second, the voice at 0.6, and alerts escalate to every phone after 15 seconds unanswered. The voice is used at most three times per hazard in ten minutes, so it keeps its effect.</p>
+      </div>
+      <div>
+        <h2>Private by design</h2>
+        <ul class="defs">
+          <li>Pose, sound and risk run on the phone.</li>
+          <li>No video is stored or sent. Near misses are kept as body keypoints only.</li>
+          <li>Family phones receive alerts and stick figures, not camera images.</li>
+          <li>Compute follows risk: 2 frames a second in an empty room, 5 with people, up to 30 near a hazard.</li>
+        </ul>
+        <p class="muted">This web prototype runs the fast path in Chrome with MediaPipe. The Android build is designed for the iQOO 16, with the same models on the NPU through LiteRT, family phones over Bluetooth and Wi-Fi Direct, and an on-device language model for the slow path.</p>
+      </div>
+    </section>
+  </main>
+  <footer class="foot">Nazar prototype, iQOO Builders Cup 2026, Smart Living track. Pose, object and sound models: Google MediaPipe (Apache 2.0).</footer>
+</section>
+
+<!-- Guardian / simulation -->
+<section id="monitor" class="screen" hidden>
+  <header class="mon-head">
+    <button class="icon-btn" id="monBack" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="mon-title"><span class="logo sm" aria-hidden="true"></span><b>Nazar</b><span id="monMode" class="mode">Simulation</span></div>
+    <div class="chips">
+      <span class="chip" id="chipFps" title="Compute governor">2 fps</span>
+      <span class="chip" id="chipSound" hidden>Sound</span>
+      <span class="chip" id="chipFamily" hidden>Family</span>
+      <span class="chip" id="chipBattery" hidden></span>
+    </div>
+  </header>
+  <div class="mon-body">
+    <div class="stage" id="stage">
+      <div class="status lvl-idle" id="status" role="status" aria-live="polite"><span class="dot"></span><div><b id="stTitle">Starting</b><small id="stDetail"></small></div></div>
+      <div class="view-wrap" id="viewWrap">
+        <canvas id="view"></canvas>
+        <video id="video" playsinline muted></video>
+        <div class="flash" id="flash"><div class="flash-text"><b id="flashTitle"></b><span id="flashSub"></span></div></div>
+        <div class="hint" id="hint" hidden></div>
+        <div class="toasts" id="toasts" aria-live="polite"></div>
+      </div>
+      <div class="caption" id="caption" hidden>
+        <p id="capText"></p>
+        <div class="cap-row"><div class="cap-bar"><i id="capProg"></i></div>
+          <button class="ghost sm" id="simPause">Pause</button><button class="ghost sm" id="simRestart">Restart</button></div>
+      </div>
+      <div class="overlay" id="gate" hidden>
+        <div class="gate-card">
+          <h2 id="gateTitle">Ready</h2>
+          <p id="gateText"></p>
+          <div class="progress" id="gateProg" hidden><i></i></div>
+          <div class="row" id="gateBtns"></div>
+        </div>
+      </div>
+      <div class="overlay" id="summary" hidden>
+        <div class="gate-card wide">
+          <h2>Simulation complete</h2>
+          <div class="stats" id="sumStats"></div>
+          <p class="muted" id="sumText"></p>
+          <div class="row"><button class="btn primary" id="sumReplay">Replay the near misses</button><button class="btn" id="sumInsights">See the summary</button><button class="btn ghost" id="sumAgain">Watch again</button></div>
+        </div>
+      </div>
+    </div>
+    <aside class="side" id="side">
+      <nav class="tabs" id="tabs" role="tablist">
+        <button role="tab" data-tab="live" class="on">Live</button>
+        <button role="tab" data-tab="events">Events <span class="count" id="evCount" hidden>0</span></button>
+        <button role="tab" data-tab="insights">Insights</button>
+        <button role="tab" data-tab="settings">Settings</button>
+      </nav>
+      <div class="pane" id="pane-live">
+        <div class="card" id="cardRisk">
+          <div class="card-h"><h3>Why Nazar is acting</h3><span class="pill" id="riskState">Watch</span></div>
+          <div class="who" id="who"></div>
+          <div id="riskBody"></div>
+          <ol class="ladder" id="ladder">
+            <li data-l="watch">Watch</li><li data-l="notice">Notice</li><li data-l="voice">Voice</li><li data-l="escalate">Escalate</li><li data-l="sos">SOS</li>
+          </ol>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Floor map</h3><span class="muted sm" id="mapMode"></span></div>
+          <canvas class="map" id="map"></canvas>
+          <div class="legend"><span><i class="c-child"></i>Child</span><span><i class="c-adult"></i>Adult, with reach</span><span><i class="c-zone"></i>Hazard edge</span></div>
+        </div>
+        <div class="card" id="cardFamily">
+          <div class="card-h"><h3 id="famTitle">Family phones</h3><button class="btn sm" id="pairBtn">Pair a phone</button></div>
+          <div id="pairBox" hidden></div>
+          <div id="simPhone" hidden></div>
+          <ul class="feed" id="famFeedList"></ul>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Engine</h3></div>
+          <dl class="kv" id="engineKv"></dl>
+        </div>
+      </div>
+      <div class="pane" id="pane-events" hidden>
+        <p class="muted" id="evEmpty">No events yet. Near misses appear here as they happen, with a stick-figure replay.</p>
+        <ul class="events" id="evList"></ul>
+      </div>
+      <div class="pane" id="pane-insights" hidden>
+        <div class="card"><div class="card-h"><h3>Today</h3></div><p class="story" id="story"></p><div class="stats" id="inStats"></div></div>
+        <div class="card"><div class="card-h"><h3>Suggested rules</h3></div><p class="muted sm">Nazar only proposes stricter rules. Nothing changes without your yes.</p><div id="sugList"></div></div>
+        <div class="card"><div class="card-h"><h3>Ask about today</h3></div>
+          <div class="asks" id="asks"></div>
+          <div class="answer" id="answer" hidden></div>
+          <p class="muted sm">In this prototype the questions are fixed and answers come from the event log through the tools shown. In the Android build an on-device language model picks the tools and writes the answer.</p>
+        </div>
+      </div>
+      <div class="pane" id="pane-settings" hidden></div>
+      <div class="pane" id="pane-setup" hidden></div>
+    </aside>
+  </div>
+</section>
+
+<!-- Family phone -->
+<section id="family" class="screen" hidden>
+  <header class="mon-head">
+    <button class="icon-btn" id="famBack" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="mon-title"><span class="logo sm" aria-hidden="true"></span><b>Nazar</b><span class="mode">Family phone</span></div>
+    <div class="chips"><span class="chip" id="famConn">Not connected</span></div>
+  </header>
+  <main class="fam">
+    <div class="fam-join" id="famJoin">
+      <h2>Join a guardian phone</h2>
+      <p class="muted">Open “Pair a phone” on the guardian and scan its code, or type the six characters here.</p>
+      <label class="field"><span>Code</span><input id="famCode" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="abc234"></label>
+      <label class="field"><span>Your name</span><input id="famName" maxlength="24" placeholder="Mum, Papa, Dadi"></label>
+      <button class="btn primary big" id="famConnect">Connect</button>
+      <p class="err" id="famErr"></p>
+      <p class="muted sm">This prototype pairs browsers over the internet with WebRTC. The Android build links family phones over Bluetooth and Wi-Fi Direct, with no internet.</p>
+    </div>
+    <div class="fam-live" id="famLive" hidden>
+      <div class="status big lvl-idle" id="famStatus"><span class="dot"></span><div><b id="famStTitle">Connecting</b><small id="famStDetail"></small></div></div>
+      <div class="fam-view"><canvas id="famView"></canvas><span class="fam-note">Stick figures only. The camera image never leaves the guardian phone.</span></div>
+      <h3>Alerts</h3>
+      <ul class="feed" id="famAlerts"></ul>
+    </div>
+  </main>
+  <div class="fam-alert" id="famAlert" hidden>
+    <div class="fa-card">
+      <b id="faTitle"></b>
+      <p id="faBody"></p>
+      <button class="btn primary big" id="faGo">I'm going</button>
+      <button class="btn ghost" id="faDismiss">Dismiss</button>
+    </div>
+  </div>
+</section>
+
+<!-- Replay -->
+<div class="modal" id="replay" hidden>
+  <div class="modal-card">
+    <div class="modal-h"><b id="rpTitle">Replay</b><button class="icon-btn" id="rpClose" aria-label="Close replay"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+    <canvas id="rpCanvas"></canvas>
+    <div class="rp-ctrl"><button class="btn sm" id="rpPlay">Pause</button><input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Replay position"><span id="rpTime" class="mono sm">0.0 s</span></div>
+    <p class="muted sm" id="rpMeta"></p>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
