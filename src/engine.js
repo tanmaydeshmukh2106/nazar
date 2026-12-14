@@ -1,0 +1,275 @@
+// Risk engine (fast path). R = S x P(reach) x A(stage) x G(supervision), with a hysteresis ladder:
+// Watch -> Notice -> Voice -> Escalate, plus SOS from sound. Only this path can raise an alarm.
+import { CFG, HAZARDS } from './config.js';
+
+const RANK = { watch: 0, notice: 1, voice: 2 };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function nearestOnSeg(p, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z, L2 = dx * dx + dz * dz;
+  const t = L2 ? clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / L2, 0, 1) : 0;
+  return { x: a.x + t * dx, z: a.z + t * dz };
+}
+
+function fresh() {
+  return {
+    state: 'watch', overVoice: 0, aboveSince: null, activeSince: null, pendingEnd: null, escalated: false, acked: null,
+    voiceTimes: [], eventId: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false,
+    S: 0, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0,
+    contact: false, supervised: false, supReason: '', seg: null, near: null,
+  };
+}
+
+export const labelOf = z => z.label || (HAZARDS[z.kind] || HAZARDS.stove).label;
+
+export class Engine {
+  constructor(emit) {
+    this.emit = emit || (() => {});
+    this.zones = []; this.zs = new Map();
+    this.profile = { name: 'Aaru', stage: 'crawler' };
+    this.floor = null;
+    this.reset();
+  }
+
+  reset() {
+    this.zs = new Map();
+    for (const z of this.zones) this.zs.set(z.id, fresh());
+    this.snd = { waterAt: -1e9, thudAt: -1e9, armed: false, sosAt: -1e9, smokeAt: -1e9, cryAt: -1e9 };
+    this.childLog = [];
+    this.stats = { childMs: 0, aloneMs: 0, aloneRun: 0, longestAlone: 0, voicePrompts: 0, voiceSupervised: 0, voiceSkipped: 0, notices: 0, last: null };
+    this.ack = null;
+  }
+
+  setProfile(p) { this.profile = { ...this.profile, ...p }; }
+  setFloor(f) { this.floor = f; }
+  setZones(zones) {
+    this.zones = zones;
+    for (const z of zones) if (!this.zs.has(z.id)) this.zs.set(z.id, fresh());
+    for (const id of [...this.zs.keys()]) if (!zones.some(z => z.id === id)) this.zs.delete(id);
+  }
+  state(id) { return this.zs.get(id); }
+
+  segment(z) {
+    const f = this.floor;
+    if (!f || !f.ready) return null;
+    const a = f.toFloor(z.x0, z.y1), b = f.toFloor(z.x1, z.y1);
+    return a && b ? [a, b] : null;
+  }
+
+  step(now, tracks) {
+    const vis = tracks.filter(t => t.visible);
+    const child = vis.find(t => t.role === 'child') || null;
+    const adults = vis.filter(t => t.role !== 'child');
+    const reaching = !!(child && child.person.reachingUp);
+    const stage = reaching ? 'climber' : this.profile.stage;
+
+    let nearAdult = null, nearD = Infinity;
+    if (child && child.floor) {
+      for (const a of adults) if (a.floor) { const d = dist(a.floor, child.floor); if (d < nearD) { nearD = d; nearAdult = a; } }
+      this.childLog.push({ t: now, x: child.floor.x, z: child.floor.z });
+    }
+    while (this.childLog.length && now - this.childLog[0].t > 8000) this.childLog.shift();
+
+    const waterLive = now - this.snd.waterAt < CFG.sound.waterHoldMs;
+    let top = null, near = false, shadow = false;
+    for (const z of this.zones) {
+      const s = this.zs.get(z.id), hz = HAZARDS[z.kind] || HAZARDS.stove;
+      s.seg = this.segment(z);
+      if (child) this._geometry(z, s, hz, child, stage, nearD, waterLive);
+      else Object.assign(s, { S: hz.S, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0, contact: false, supervised: false, supReason: '', near: null });
+      this._ladder(z, s, now, child);
+      if (child && (s.dEff < CFG.governor.nearM || s.eta < CFG.governor.nearEtaS)) near = true;
+      if (s.state !== 'watch') near = true;
+      if (child && s.supervised && s.Rraw >= CFG.ladder.voiceOn) shadow = true;
+      if (!top || RANK[s.state] > RANK[top.s.state] || (RANK[s.state] === RANK[top.s.state] && s.R > top.s.R)) top = { z, s };
+    }
+    this._sos(now, child);
+    this._accumulate(now, child, nearD);
+    const status = this._status(now, child, adults, top, nearD, shadow, waterLive, vis.length);
+    return { now, child, adults, people: vis.length, nearAdult, nearD, stage, reaching, top, near, status, waterLive };
+  }
+
+  _geometry(z, s, hz, child, stage, nearD, waterLive) {
+    const R = CFG.reach, PR = CFG.pReach, cf = child.floor;
+    let dFloor, nearPt = null;
+    if (cf && s.seg) { nearPt = nearestOnSeg(cf, s.seg[0], s.seg[1]); dFloor = dist(cf, nearPt); }
+    else {
+      const p = child.person.foot, asp = this.floor?.aspect || 16 / 9;
+      const dx = Math.max(z.x0 - p.x, 0, p.x - z.x1) * asp, dy = Math.max(z.y0 - p.y, 0, p.y - z.y1);
+      const scale = (cf && this.floor?.scaleAt(cf.x, cf.z)) || 0.25;
+      dFloor = Math.hypot(dx, dy) / scale;
+    }
+    const inside = child.person.ext.some(p => p.x >= z.x0 && p.x <= z.x1 && p.y >= z.y0 && p.y <= z.y1);
+    const contact = inside && dFloor < R.contactM;
+    const dEff = contact ? 0 : Math.max(0, dFloor - R.childArmM);
+    let vToward = 0;
+    if (nearPt && dFloor > 1e-3) vToward = (child.vel.x * (nearPt.x - cf.x) + child.vel.z * (nearPt.z - cf.z)) / dFloor;
+    const eta = dEff <= 0 ? 0 : (vToward > PR.minApproach ? dEff / vToward : Infinity);
+    const tau = z.tauS || PR.tauS;
+    const linger = vToward < -PR.minApproach ? 0 : clamp(1 - dEff / PR.lingerM, 0, 1);
+    let P = dEff <= 0 ? 1 : Math.max(isFinite(eta) ? Math.exp(-eta / tau) : 0, linger);
+    if (z.kind === 'water' && waterLive && vToward > 0) P = Math.min(1, P + CFG.sound.waterBoost);
+    const A = hz.A[stage] ?? 1;
+    // An adult counts if within reach, or able to get to the child before the child reaches the hazard.
+    let supervised = false, supReason = '';
+    if (nearD <= R.adultReachM) { supervised = true; supReason = 'reach'; }
+    else if (isFinite(nearD) && isFinite(eta) && nearD / R.adultSpeed + R.adultReactS <= eta) { supervised = true; supReason = 'intercept'; }
+    const G = supervised ? R.supervisedG : 1;
+    Object.assign(s, { S: hz.S, P, A, G, Rraw: hz.S * P * A, R: hz.S * P * A * G, dFloor, dEff, eta, vToward, contact, supervised, supReason, near: nearPt });
+  }
+
+  _ladder(z, s, now, child) {
+    const L = CFG.ladder, R = s.R, prev = s.state, label = labelOf(z);
+    s.overVoice = R >= L.voiceOn ? s.overVoice + 1 : 0;
+    s.aboveSince = R >= L.notice ? (s.aboveSince ?? now) : null;
+    const hold = z.holdMs ?? L.noticeHoldMs;
+    let next = 'watch';
+    if (s.overVoice >= L.voiceFrames) next = 'voice';
+    else if (prev === 'voice' && R >= L.voiceOff) next = 'voice';
+    else if (s.aboveSince != null && now - s.aboveSince >= hold) next = 'notice';
+    else if (prev !== 'watch' && R >= L.quiet) next = 'notice';
+
+    if (prev === 'watch' && next !== 'watch') {
+      if (s.pendingEnd != null) s.pendingEnd = null; // A relapse within the hold: the same event continues.
+      else {
+        Object.assign(s, { activeSince: now, escalated: false, acked: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false });
+        this.stats.notices++;
+        this.emit({ type: 'start', zone: z, s, label, now, eta: s.eta, dEff: s.dEff });
+      }
+    }
+    const lastVoice = s.voiceTimes.length ? s.voiceTimes[s.voiceTimes.length - 1] : -Infinity;
+    if (next === 'voice' && prev !== 'voice' && now - lastVoice >= L.revoiceMs) {
+      s.voiceTimes = s.voiceTimes.filter(t => now - t < CFG.voiceBudget.windowMs);
+      if (s.voiceTimes.length < CFG.voiceBudget.max) {
+        s.voiceTimes.push(now);
+        Object.assign(s, { voiced: true, voiceAt: now, dAtVoice: s.dEff });
+        this.stats.voicePrompts++;
+        if (s.G < 1) this.stats.voiceSupervised++;
+        this.emit({ type: 'voice', zone: z, s, label, now, left: CFG.voiceBudget.max - s.voiceTimes.length });
+      } else if (!s.skipped) {
+        s.skipped = true; this.stats.voiceSkipped++;
+        this.emit({ type: 'voice-skipped', zone: z, s, label, now });
+      }
+    }
+    if (next !== 'watch' && !s.acked && !s.escalated && s.activeSince != null && now - s.activeSince >= L.escalateMs) {
+      s.escalated = true;
+      this.emit({ type: 'escalate', zone: z, s, label, now });
+    }
+    if (prev !== 'watch' && next === 'watch') s.pendingEnd = now;
+    if (next === 'watch' && s.pendingEnd != null && now - s.pendingEnd >= (L.endHoldMs ?? 0)) {
+      const outcome = s.voiced ? 'Stopped after the voice' : s.supervised ? 'An adult stepped in' : s.acked ? `${s.acked} went to help` : child ? 'Moved away' : 'Left the view';
+      s.pendingEnd = null; s.activeSince = null;
+      this.emit({ type: 'end', zone: z, s, label, now, outcome });
+    }
+    // Did the voice turn the child back? Checked for 5 s after it plays.
+    if (s.voiced && !s.turnedBack && s.voiceAt != null && now - s.voiceAt < 5000 && isFinite(s.dEff) && s.dEff > s.dAtVoice + 0.25) {
+      s.turnedBack = true;
+      this.emit({ type: 'turned-back', zone: z, s, label, now, after: (now - s.voiceAt) / 1000 });
+    }
+    s.state = next;
+  }
+
+  _sos(now, child) {
+    const so = this.snd;
+    if (!so.armed) return;
+    const since = now - so.thudAt;
+    if (since > CFG.sos.watchMs) { so.armed = false; return; }
+    if (since < CFG.sos.stillMs) return;
+    const recent = this.childLog.filter(p => p.t >= so.thudAt);
+    let still = true;
+    if (recent.length >= 3) {
+      let m = 0;
+      for (const p of recent) m = Math.max(m, Math.hypot(p.x - recent[0].x, p.z - recent[0].z));
+      still = m < CFG.sos.stillM;
+    }
+    if (still) { so.armed = false; so.sosAt = now; this.emit({ type: 'sos', now }); }
+  }
+
+  soundCue(group, label, now) {
+    const so = this.snd;
+    const last = this.childLog[this.childLog.length - 1];
+    const childRecent = !!last && now - last.t < 5000;
+    if (group === 'water') {
+      const first = now - so.waterAt > 15000; so.waterAt = now;
+      if (first) this.emit({ type: 'sound', group, label, now, text: 'Running water heard' });
+    } else if (group === 'thud') {
+      if (now - so.thudAt > 4000) {
+        so.thudAt = now; so.armed = childRecent;
+        this.emit({ type: 'sound', group, label, now, text: childRecent ? 'Thud heard. Checking for movement.' : 'Thud heard' });
+      }
+    } else if (group === 'cry') {
+      if (now - so.cryAt > 30000) { so.cryAt = now; this.emit({ type: 'sound', group, label, now, text: 'Crying heard' }); }
+    } else if (group === 'smoke') {
+      if (now - so.smokeAt > 30000) { so.smokeAt = now; this.emit({ type: 'alarm', group, label, now, text: 'Smoke alarm heard' }); }
+    }
+  }
+
+  acknowledge(by, now) {
+    let any = false;
+    for (const s of this.zs.values()) if ((s.state !== 'watch' || s.pendingEnd != null) && !s.acked) { s.acked = by; any = true; }
+    this.ack = { by, at: now };
+    this.emit({ type: 'ack', by, now, any });
+  }
+
+  _accumulate(now, child, nearD) {
+    const st = this.stats, dt = st.last != null ? Math.min(1000, now - st.last) : 0;
+    st.last = now;
+    if (!child) { st.aloneRun = 0; return; }
+    st.childMs += dt;
+    if (nearD <= CFG.reach.adultReachM) st.aloneRun = 0;
+    else { st.aloneMs += dt; st.aloneRun += dt; st.longestAlone = Math.max(st.longestAlone, st.aloneRun); }
+  }
+
+  _status(now, child, adults, top, nearD, shadow, waterLive, people) {
+    const name = this.profile.name || 'Your child';
+    if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `A thud, then no movement from ${name}. Every family phone alerted.` };
+    const esc = this.zones.find(z => { const s = this.zs.get(z.id); return s && s.escalated && s.state !== 'watch'; });
+    if (esc) return { level: 'escalate', title: `No answer: ${labelOf(esc)}`, detail: 'Nobody answered for 15 s. Every family phone is ringing.', zoneId: esc.id };
+    if (top && top.s.state === 'voice') return {
+      level: 'voice', title: `${name}, ruko!`, zoneId: top.z.id,
+      detail: `${name} is about to reach the ${labelOf(top.z)}. ${top.s.skipped ? 'Voice limit reached here, so only phones were alerted.' : 'Voice playing in the room.'}${top.s.acked ? ` ${top.s.acked} is going.` : ' Every family phone alerted.'}`,
+    };
+    if (top && top.s.state === 'notice') return {
+      level: 'notice', title: `Heading to the ${labelOf(top.z)}`, zoneId: top.z.id,
+      detail: `${isFinite(top.s.eta) && top.s.eta > 0 ? `About ${top.s.eta.toFixed(1)} s away.` : 'Very close.'} ${top.s.acked ? `${top.s.acked} is going.` : 'Nobody in reach. Nearest family phone alerted.'}`,
+    };
+    if (waterLive && child && !(nearD <= CFG.reach.adultReachM)) return { level: 'notice', title: 'Running water heard', detail: `${name} is in the room with no adult in reach.` };
+    if (shadow) return { level: 'calm', title: 'Adult in reach', detail: `${name} is close to a hazard, but an adult can step in. Staying silent.` };
+    if (child) {
+      const withAdult = nearD <= CFG.reach.adultReachM;
+      return { level: 'watch', title: 'Watching', detail: withAdult ? `${name} is with an adult.` : adults.length && isFinite(nearD) ? `${name} is in view. Nearest adult ${nearD.toFixed(1)} m away.` : `${name} is in view, with no adult nearby.` };
+    }
+    if (people) return { level: 'watch', title: 'Watching', detail: 'Looking for the child among the people in view.' };
+    return { level: 'idle', title: 'Watching', detail: 'The room is empty.' };
+  }
+}
+
+// Compute governor: frame rate follows risk, trimmed by battery and device pressure.
+export class Governor {
+  constructor() {
+    this.tier = 'idle'; this.fps = CFG.governor.idle; this.last = -1e9; this.lastPeople = -1e9; this.why = '';
+    this.battery = null; this.pressure = null;
+    try { navigator.getBattery?.().then(b => { this.battery = b; }).catch(() => {}); } catch {}
+    try {
+      if ('PressureObserver' in window) {
+        this.po = new window.PressureObserver(recs => { const r = recs[recs.length - 1]; if (r) this.pressure = r.state; });
+        this.po.observe('cpu', { sampleInterval: 10000 }).catch(() => {});
+      }
+    } catch {}
+  }
+  update(now, snap) {
+    if (snap.people > 0) this.lastPeople = now;
+    let tier = now - this.lastPeople < CFG.governor.idleAfterMs ? 'present' : 'idle';
+    if (snap.near && snap.child) tier = 'hazard';
+    let fps = CFG.governor[tier], why = '';
+    if (this.pressure === 'critical') { fps = Math.min(fps, 5); why = 'device under heavy load'; }
+    else if (this.pressure === 'serious' && tier === 'hazard') { fps = 15; why = 'device warm'; }
+    const b = this.battery;
+    if (b && !b.charging && b.level < 0.2 && fps > 15) { fps = 15; why = 'battery low'; }
+    this.tier = tier; this.fps = fps; this.why = why;
+  }
+  due(now) { return now - this.last >= 1000 / this.fps - 4; }
+  mark(now) { this.last = now; }
+  stop() { try { this.po?.disconnect(); } catch {} }
+}
