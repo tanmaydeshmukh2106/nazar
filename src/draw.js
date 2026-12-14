@@ -1,0 +1,250 @@
+// Drawing: camera overlay, floor map and keypoint replays.
+import { BONES, HAZARDS, CFG } from './config.js';
+
+export const COLORS = {
+  watch: '#22c55e', notice: '#f5a524', voice: '#ef4444', escalate: '#e11d74', sos: '#dc2626', calm: '#3b82f6',
+  child: '#facc15', adult: '#60a5fa', zone: '#94a3b8',
+};
+const STATE_RGB = { watch: '34,197,94', notice: '245,165,36', voice: '239,68,68' };
+
+export function viewport(W, H, aspect) {
+  let w = W, h = W / aspect;
+  if (h > H) { h = H; w = H * aspect; }
+  return { x: (W - w) / 2, y: (H - h) / 2, w, h };
+}
+
+const X = (vp, u) => vp.x + u * vp.w;
+const Y = (vp, v) => vp.y + v * vp.h;
+
+function chip(ctx, x, y, text, bg, fg = '#fff', size = 12) {
+  ctx.font = `600 ${size}px Inter, system-ui, sans-serif`;
+  const w = ctx.measureText(text).width + 12, h = size + 9;
+  ctx.fillStyle = bg;
+  roundRect(ctx, x, y - h, w, h, 6); ctx.fill();
+  ctx.fillStyle = fg; ctx.textBaseline = 'middle';
+  ctx.fillText(text, x + 6, y - h / 2 + 0.5);
+  ctx.textBaseline = 'alphabetic';
+  return w;
+}
+
+export function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+
+export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
+  for (const z of zones) {
+    const st = stateOf ? stateOf(z.id) : null, state = st?.state || 'watch';
+    const rgb = STATE_RGB[state];
+    const x = X(vp, z.x0), y = Y(vp, z.y0), w = (z.x1 - z.x0) * vp.w, h = (z.y1 - z.y0) * vp.h;
+    ctx.fillStyle = `rgba(${rgb},${state === 'voice' ? 0.26 : state === 'notice' ? 0.18 : 0.08})`;
+    ctx.fillRect(x, y, w, h);
+    ctx.setLineDash(state === 'watch' ? [6, 5] : []);
+    ctx.strokeStyle = `rgba(${rgb},${state === 'watch' ? 0.75 : 1})`; ctx.lineWidth = state === 'watch' ? 1.5 : 2.5;
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+    // The floor edge the risk engine measures to.
+    ctx.strokeStyle = `rgba(${rgb},1)`; ctx.lineWidth = 4; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); ctx.stroke(); ctx.lineCap = 'butt';
+    const label = z.label || HAZARDS[z.kind]?.label || 'Zone';
+    let text = label;
+    if (st && state !== 'watch' && isFinite(st.eta) && st.eta > 0) text += `  ${st.eta.toFixed(1)} s`;
+    chip(ctx, x, Math.max(vp.y + 22, y - 4), text, `rgba(${rgb},0.92)`, state === 'notice' ? '#1a1205' : '#fff', opts.small ? 11 : 12);
+  }
+}
+
+export function drawDrag(ctx, vp, r, kind) {
+  const x = X(vp, Math.min(r.x0, r.x1)), y = Y(vp, Math.min(r.y0, r.y1));
+  const w = Math.abs(r.x1 - r.x0) * vp.w, h = Math.abs(r.y1 - r.y0) * vp.h;
+  ctx.fillStyle = 'rgba(45,212,191,0.15)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+  chip(ctx, x, Math.max(vp.y + 22, y - 4), HAZARDS[kind]?.label || 'Zone', 'rgba(45,212,191,0.95)', '#042f2a');
+}
+
+export function drawProposals(ctx, vp, props) {
+  props.forEach((p, i) => {
+    const x = X(vp, p.box.x0), y = Y(vp, p.box.y0), w = (p.box.x1 - p.box.x0) * vp.w, h = (p.box.y1 - p.box.y0) * vp.h;
+    ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+    chip(ctx, x, Math.max(vp.y + 22, y - 4), `${i + 1}. ${HAZARDS[p.kind].label}?`, 'rgba(45,212,191,0.95)', '#042f2a', 11);
+  });
+}
+
+function pt(vp, p) { return [X(vp, p.x), Y(vp, p.y)]; }
+
+export function drawSkeleton(ctx, vp, pts, color, lw = 3) {
+  const ok = i => pts[i] && pts[i].v > 0.5;
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round';
+  for (const [a, b] of BONES) {
+    if (!ok(a) || !ok(b)) continue;
+    const A = pt(vp, pts[a]), B = pt(vp, pts[b]);
+    ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+  }
+  // Neck and head.
+  if (ok(11) && ok(12) && ok(0)) {
+    const n = pt(vp, pts[0]), s = [(X(vp, pts[11].x) + X(vp, pts[12].x)) / 2, (Y(vp, pts[11].y) + Y(vp, pts[12].y)) / 2];
+    ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(n[0], n[1]); ctx.stroke();
+    const r = Math.max(4, Math.hypot(X(vp, pts[11].x) - X(vp, pts[12].x), Y(vp, pts[11].y) - Y(vp, pts[12].y)) * 0.42);
+    ctx.beginPath(); ctx.arc(n[0], n[1], r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.fillStyle = color;
+  for (const i of [15, 16, 27, 28]) if (ok(i)) { const p = pt(vp, pts[i]); ctx.beginPath(); ctx.arc(p[0], p[1], lw * 1.2, 0, Math.PI * 2); ctx.fill(); }
+  ctx.lineCap = 'butt';
+}
+
+export function drawPeople(ctx, vp, tracks, childName) {
+  for (const t of tracks) {
+    if (!t.visible) continue;
+    const child = t.role === 'child', col = child ? COLORS.child : COLORS.adult;
+    ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = child ? 10 : 6;
+    drawSkeleton(ctx, vp, t.person.pts, col, Math.max(2.5, vp.w / 380));
+    ctx.restore();
+    const b = t.person.box;
+    chip(ctx, X(vp, b.x0), Math.max(vp.y + 22, Y(vp, b.y0) - 6), child ? childName : 'Adult', child ? 'rgba(250,204,21,0.95)' : 'rgba(96,165,250,0.95)', child ? '#1f1a03' : '#04121f', 11);
+  }
+}
+
+// Predicted path on the floor (1.5 s ahead) and adults' reach circles, drawn back into the image.
+export function drawFloorAids(ctx, vp, floor, snap) {
+  if (!floor || !floor.ready || !snap) return;
+  const toImg = (x, z) => { const p = floor.toImage(x, z); return p ? [X(vp, p.u), Y(vp, p.v)] : null; };
+  if (snap.child) {
+    for (const a of snap.adults) {
+      if (!a.floor) continue;
+      const pts = [];
+      for (let i = 0; i <= 40; i++) { const t = i / 40 * Math.PI * 2; pts.push(toImg(a.floor.x + CFG.reach.adultReachM * Math.cos(t), a.floor.z + CFG.reach.adultReachM * Math.sin(t))); }
+      if (pts.every(Boolean)) {
+        ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+        ctx.fillStyle = 'rgba(96,165,250,0.07)'; ctx.fill();
+        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(96,165,250,0.6)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+    const c = snap.child;
+    if (c.floor && c.speed > 0.08) {
+      const a = toImg(c.floor.x, c.floor.z), b = toImg(c.floor.x + c.vel.x * 1.5, c.floor.z + c.vel.z * 1.5);
+      if (a && b) {
+        ctx.strokeStyle = 'rgba(250,204,21,0.9)'; ctx.lineWidth = 2.5; ctx.setLineDash([7, 6]);
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+        const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        ctx.fillStyle = 'rgba(250,204,21,0.95)'; ctx.beginPath();
+        ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 11 * Math.cos(ang - 0.45), b[1] - 11 * Math.sin(ang - 0.45));
+        ctx.lineTo(b[0] - 11 * Math.cos(ang + 0.45), b[1] - 11 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+      }
+      if (a) { ctx.fillStyle = 'rgba(250,204,21,0.95)'; ctx.beginPath(); ctx.ellipse(a[0], a[1], 7, 3.5, 0, 0, Math.PI * 2); ctx.fill(); }
+    }
+  }
+}
+
+export function drawCalib(ctx, vp, pts, floor) {
+  if (floor?.mode === 'sheet' && floor.sheet && !pts.length) {
+    const q = floor.sheet.img;
+    ctx.beginPath(); q.forEach(([u, v], i) => (i ? ctx.lineTo(X(vp, u), Y(vp, v)) : ctx.moveTo(X(vp, u), Y(vp, v)))); ctx.closePath();
+    ctx.fillStyle = 'rgba(45,212,191,0.25)'; ctx.fill(); ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.stroke();
+  }
+  pts.forEach((p, i) => {
+    const x = X(vp, p.u), y = Y(vp, p.v);
+    ctx.fillStyle = '#2dd4bf'; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#042f2a'; ctx.font = '700 10px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(i + 1), x, y + 0.5); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  });
+  if (pts.length > 1) {
+    ctx.strokeStyle = 'rgba(45,212,191,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(X(vp, p.u), Y(vp, p.v)) : ctx.moveTo(X(vp, p.u), Y(vp, p.v))));
+    if (pts.length === 4) ctx.closePath();
+    ctx.stroke();
+  }
+}
+
+// Top-down floor map in metres.
+export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0d1218'; ctx.fillRect(0, 0, W, H);
+  if (!floor || !floor.ready) { ctx.fillStyle = '#8592a0'; ctx.font = '13px Inter, system-ui, sans-serif'; ctx.fillText('Floor map appears once the camera starts.', 12, 24); return; }
+  // Visible floor (camera view) polygon.
+  const view = [];
+  for (const [u, v] of [[0, 0.995], [1, 0.995]]) { const f = floor.toFloor(u, v); if (f) view.push(f); }
+  for (const vt of [0.35, 0.45, 0.55, 0.65, 0.75]) {
+    const a = floor.toFloor(1, vt), b = floor.toFloor(0, vt);
+    if (a && b && Math.hypot(a.x - b.x, a.z - b.z) < 14 && Math.abs(a.z) < 12) { view.push(a, b); break; }
+  }
+  const segs = zones.map(z => ({ z, seg: stateOf(z.id)?.seg })).filter(o => o.seg);
+  // Fit the map to what matters: the near edge of the view, the hazards and the people.
+  const pts = [...view.slice(0, 2), ...segs.flatMap(o => o.seg)];
+  for (const t of tracks) if (t.visible && t.floor) pts.push(t.floor);
+  if (pts.length < 3) pts.push(...view.slice(2));
+  if (floor.mode === 'sheet') pts.push({ x: 0, z: 0 }, { x: 0.21, z: 0.297 });
+  if (!pts.length) return;
+  let minX = Math.min(...pts.map(p => p.x)), maxX = Math.max(...pts.map(p => p.x));
+  let minZ = Math.min(...pts.map(p => p.z)), maxZ = Math.max(...pts.map(p => p.z));
+  const pad = 0.6; minX -= pad; maxX += pad; minZ -= pad; maxZ += pad;
+  const s = Math.min(W / (maxX - minX), H / (maxZ - minZ));
+  const ox = (W - (maxX - minX) * s) / 2, oy = (H - (maxZ - minZ) * s) / 2;
+  const M = (x, z) => [ox + (x - minX) * s, H - oy - (z - minZ) * s];
+  // 1 m grid.
+  ctx.strokeStyle = 'rgba(148,163,184,0.09)'; ctx.lineWidth = 1;
+  for (let x = Math.ceil(minX); x <= maxX; x++) { const a = M(x, minZ), b = M(x, maxZ); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  for (let z = Math.ceil(minZ); z <= maxZ; z++) { const a = M(minX, z), b = M(maxX, z); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
+  if (view.length >= 4) {
+    ctx.beginPath(); [view[0], view[1], view[2], view[3]].forEach((p, i) => { const m = M(p.x, p.z); i ? ctx.lineTo(m[0], m[1]) : ctx.moveTo(m[0], m[1]); }); ctx.closePath();
+    ctx.fillStyle = 'rgba(148,163,184,0.06)'; ctx.fill(); ctx.strokeStyle = 'rgba(148,163,184,0.25)'; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+  }
+  if (floor.mode === 'sheet') {
+    ctx.beginPath(); [[0, 0], [0.21, 0], [0.21, 0.297], [0, 0.297]].forEach(([x, z], i) => { const m = M(x, z); i ? ctx.lineTo(m[0], m[1]) : ctx.moveTo(m[0], m[1]); });
+    ctx.closePath(); ctx.fillStyle = 'rgba(241,245,249,0.8)'; ctx.fill();
+  }
+  ctx.font = '600 11px Inter, system-ui, sans-serif';
+  for (const { z, seg } of segs) {
+    const st = stateOf(z.id)?.state || 'watch', col = `rgb(${STATE_RGB[st]})`;
+    const a = M(seg[0].x, seg[0].z), b = M(seg[1].x, seg[1].z);
+    ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.fillStyle = col; ctx.fillText(z.label || HAZARDS[z.kind].short, Math.min(a[0], b[0]), Math.min(a[1], b[1]) - 7);
+  }
+  for (const t of tracks) {
+    if (!t.visible || !t.floor) continue;
+    const m = M(t.floor.x, t.floor.z);
+    if (t.role === 'child') {
+      if (t.speed > 0.08) {
+        const e = M(t.floor.x + t.vel.x * 1.5, t.floor.z + t.vel.z * 1.5);
+        ctx.strokeStyle = 'rgba(250,204,21,0.9)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(m[0], m[1]); ctx.lineTo(e[0], e[1]); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.fillStyle = COLORS.child; ctx.beginPath(); ctx.arc(m[0], m[1], 6, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.strokeStyle = 'rgba(96,165,250,0.5)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(m[0], m[1], CFG.reach.adultReachM * s, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = COLORS.adult; ctx.beginPath(); ctx.arc(m[0], m[1], 6, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  // Scale bar.
+  const sb = M(minX + 0.2, minZ + 0.25), sb2 = [sb[0] + s, sb[1]];
+  ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sb[0], sb[1]); ctx.lineTo(sb2[0], sb2[1]); ctx.stroke();
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px Inter, system-ui, sans-serif'; ctx.fillText('1 m', sb[0], sb[1] - 6);
+  if (snap?.child && floor.mode !== 'sheet') { ctx.fillStyle = '#8592a0'; ctx.fillText('Approximate: floor not measured', 10, 16); }
+}
+
+// One frame of a keypoint replay.
+export function drawReplay(cv, ev, frame, childName) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0b0f14'; ctx.fillRect(0, 0, W, H);
+  const vp = viewport(W, H, ev.aspect || 16 / 9);
+  ctx.fillStyle = '#10161d'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+  drawZones(ctx, vp, ev.zones, id => ({ state: id === ev.zoneId ? (ev.level === 'notice' ? 'notice' : 'voice') : 'watch', eta: Infinity }), { small: true });
+  if (!frame) return;
+  for (const p of frame.people) {
+    const pts = [];
+    for (let i = 0; i < 33; i++) { const x = p.pts[2 * i], y = p.pts[2 * i + 1]; pts.push({ x, y, v: isNaN(x) ? 0 : 1 }); }
+    const col = p.role === 'child' ? COLORS.child : COLORS.adult;
+    drawSkeleton(ctx, vp, pts, col, Math.max(2.5, vp.w / 360));
+  }
+}
