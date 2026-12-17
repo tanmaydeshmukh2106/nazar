@@ -249,7 +249,7 @@ export class Engine {
 export class Governor {
   constructor() {
     this.tier = 'idle'; this.fps = CFG.governor.idle; this.last = -1e9; this.lastPeople = -1e9; this.why = '';
-    this.battery = null; this.pressure = null;
+    this.battery = null; this.pressure = null; this.minFps = 0;
     try { navigator.getBattery?.().then(b => { this.battery = b; }).catch(() => {}); } catch {}
     try {
       if ('PressureObserver' in window) {
@@ -267,8 +267,11 @@ export class Governor {
     else if (this.pressure === 'serious' && tier === 'hazard') { fps = 15; why = 'device warm'; }
     const b = this.battery;
     if (b && !b.charging && b.level < 0.2 && fps > 15) { fps = 15; why = 'battery low'; }
+    if (this.minFps > fps && this.pressure !== 'critical') { fps = this.minFps; why = why || 'measuring the room'; }
     this.tier = tier; this.fps = fps; this.why = why;
   }
+  // A floor on the frame rate while setup measures the room; 0 removes it.
+  setMin(fps) { this.minFps = fps; if (fps > this.fps) this.fps = fps; }
   due(now) { return now - this.last >= 1000 / this.fps - 4; }
   mark(now) { this.last = now; }
   stop() { try { this.po?.disconnect(); } catch {} }

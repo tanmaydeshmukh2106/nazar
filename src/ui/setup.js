@@ -5,6 +5,7 @@
 import { HAZARDS, COCO_HAZARD } from '../config.js';
 import { labelOf } from '../engine.js';
 import { LightMeter, lightVerdict } from '../perception/light.js';
+import { MeasureStep } from './measure.js';
 import * as D from '../draw.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -12,7 +13,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export const STEPS = [
   { id: 'place', name: 'Place', say: 'Put the phone high in a corner, charging, so it sees the floor and every danger.' },
-  { id: 'measure', name: 'Measure', say: 'Lay a sheet of A4 paper flat on the floor, then tap its four corners.' },
+  { id: 'measure', name: 'Measure', say: 'How tall are you? Then walk to the far side of the room and back.' },
   { id: 'hazards', name: 'Hazards', say: 'Mark each danger: choose what it is, then drag a box over it.' },
   { id: 'child', name: 'Child', say: 'What is your child called? Then choose the voice Nazar uses.' },
   { id: 'family', name: 'Family', say: 'Scan this code with each family phone.' },
@@ -36,10 +37,15 @@ export class Setup {
     this.light = null;
     this.lastTick = 0;
     this.famSeen = -1;
+    this.ms = new MeasureStep(this);
     this.reset();
   }
 
-  reset() { this.drawKind = null; this.drag = null; this.calib = []; this.calibMsg = null; this.proposals = []; this.scanMsg = ''; this.bigCode = false; }
+  reset() { this.drawKind = null; this.drag = null; this.proposals = []; this.scanMsg = ''; this.bigCode = false; }
+  get id() { return STEPS[this.step].id; }
+  // The frozen camera frame the Measure step shows its result on, if any.
+  get frozen() { return this.isOpen && this.id === 'measure' ? this.ms.frozen : null; }
+  title() { return this.id === 'measure' ? this.ms.title() : STEPS[this.step].say; }
 
   // Opens at a step, or where the parent left off. `only` edits one step and then returns to guarding.
   open(step, { only = false } = {}) {
@@ -54,16 +60,19 @@ export class Setup {
   close() {
     if (!this.isOpen) return;
     this.isOpen = false;
+    this.ms.leave();
     this.reset();
     this.h.showSetup(false);
   }
 
   go(n) {
+    if (this.id === 'measure') this.ms.leave();
     this.step = Math.max(0, Math.min(STEPS.length - 1, n));
     this.reset();
+    if (this.id === 'measure') this.ms.enter(this.only);
     if (!this.h.settings.setupDone) { this.h.settings.setupStep = this.step; this.h.save(); }
     this.render();
-    if (this.h.settings.guide) this.h.speak(STEPS[this.step].say);
+    if (this.h.settings.guide) this.h.speak(this.title());
   }
 
   next() { if (this.only) this.finish(); else this.go(this.step + 1); }
@@ -87,7 +96,7 @@ export class Setup {
         <div class="steps"><span class="micro">${this.only ? esc(s.name) : `Step ${this.step + 1} of ${STEPS.length}`}</span>${bars}</div>
         <button class="icon-btn" id="suGuide" aria-pressed="${guide}" aria-label="Read the steps aloud" title="${guide ? 'Reading the steps aloud' : 'Read the steps aloud'}">${guide ? ICON.on : ICON.off}</button>
       </div>
-      <h2>${esc(s.say)}</h2>
+      <h2>${esc(this.title())}</h2>
       <div class="setup-body">${this.body(s.id)}</div>
       <div class="setup-foot">
         <button class="btn primary big" id="suMain" ${f.disabled ? 'disabled' : ''}>${esc(f.main)}</button>
@@ -102,12 +111,7 @@ export class Setup {
   foot() {
     const id = STEPS[this.step].id, H = this.h;
     if (id === 'place') return { main: this.only ? 'Done' : 'It’s in place', alt: this.backCams().length > 1 ? 'Wider view' : '', onMain: () => this.next(), onAlt: () => this.widerView() };
-    if (id === 'measure') {
-      const measured = H.floor().mode === 'sheet';
-      return { main: this.only ? 'Done' : 'Next', disabled: !measured, alt: measured ? 'Measure again' : 'Skip and estimate',
-        onMain: () => this.next(),
-        onAlt: () => { if (measured) { this.calib = []; this.calibMsg = null; H.settings.sheet = null; H.save(); H.applyFloor(); this.render(); } else { H.settings.sheet = null; H.save(); H.applyFloor(); this.next(); } } };
-    }
+    if (id === 'measure') return this.ms.foot();
     if (id === 'hazards') return { main: 'Done', disabled: !H.zones().length, alt: 'Scan the room', onMain: () => this.next(), onAlt: () => this.scanRoom() };
     if (id === 'child') return { main: this.only ? 'Done' : 'Next', onMain: () => this.next() };
     if (id === 'family') return { main: this.only ? 'Done' : 'Next', alt: this.bigCode ? 'Show the QR code' : 'Show the code', onMain: () => this.next(), onAlt: () => { this.bigCode = !this.bigCode; this.render(); } };
@@ -121,14 +125,7 @@ export class Setup {
         <p class="sm t2">Plug it in. The screen stays on while Nazar guards.</p>
         ${H.cams().length > 1 ? `<label class="field"><span>Camera</span><select id="suCam">${this.camOptions()}</select></label>` : ''}`;
     }
-    if (id === 'measure') {
-      const m = this.calibMsg, f = H.floor();
-      const text = m ? m.text : f.mode === 'sheet' ? 'Floor measured. Distances are in metres.' : `${this.calib.length} of 4 corners tapped.`;
-      return `<p class="sm t2">Put it near the middle of the view, long side pointing away from the phone.</p>
-        <div class="note ${m ? (m.ok ? 'ok' : 'bad') : f.mode === 'sheet' ? 'ok' : ''}" id="suCalib">${esc(text)}</div>
-        ${this.calib.length ? '<div class="row"><button class="btn sm" id="suClear">Clear taps</button></div>' : ''}
-        <p class="sm muted">Skipping works, but distances are then estimated from a typical shelf height and are less accurate.</p>`;
-    }
+    if (id === 'measure') return this.ms.body();
     if (id === 'hazards') {
       const zones = H.zones();
       return `<div class="kinds">${Object.entries(HAZARDS).map(([k, h]) => `<button class="kind ${this.drawKind === k ? 'on' : ''}" data-k="${k}" aria-pressed="${this.drawKind === k}">${esc(h.label)}</button>`).join('')}</div>
@@ -146,7 +143,7 @@ export class Setup {
 
   wire(id, f) {
     const H = this.h, el = H.el, q = s => el.querySelector(s);
-    q('#suMain').onclick = () => f.onMain();
+    q('#suMain').onclick = () => f.onMain?.();
     if (q('#suAlt')) q('#suAlt').onclick = () => f.onAlt();
     if (q('#suBack')) q('#suBack').onclick = () => this.go(this.step - 1);
     if (q('#suCancel')) q('#suCancel').onclick = () => this.close();
@@ -156,7 +153,6 @@ export class Setup {
       if (H.settings.guide) H.speak(STEPS[this.step].say);
     };
     if (q('#suCam')) q('#suCam').onchange = e => H.switchCamera(e.target.value).then(() => this.render());
-    if (q('#suClear')) q('#suClear').onclick = () => { this.calib = []; this.calibMsg = null; this.render(); };
     el.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { this.drawKind = this.drawKind === b.dataset.k ? null : b.dataset.k; this.render(); }; });
     el.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => { H.removeZone(b.dataset.del); this.render(); }; });
     el.querySelectorAll('[data-add]').forEach(b => {
@@ -168,6 +164,7 @@ export class Setup {
         this.render();
       };
     });
+    if (id === 'measure') this.ms.wire(el);
     if (id === 'child') H.childVoice(q('#suChild'));
     if (id === 'family') {
       const box = q('#suPair'), big = this.bigCode;
@@ -181,6 +178,7 @@ export class Setup {
     this.lastTick = now;
     const id = STEPS[this.step].id, el = this.h.el;
     if (id === 'place') { const ul = el.querySelector('#suChecks'); if (ul) ul.innerHTML = this.placeChecks().join(''); }
+    else if (id === 'measure') this.ms.tick(now);
     else if (id === 'family') {
       const fam = this.h.family();
       if (fam.count !== this.famSeen) {
@@ -216,7 +214,7 @@ export class Setup {
     const H = this.h, f = H.floor(), zones = H.zones(), fam = H.family(), v = H.voiceState();
     const out = [];
     out.push(row(H.cameraOk() ? 'calm' : 'notice', H.cameraOk() ? `Camera on, ${H.videoSize()}` : 'Camera not running'));
-    out.push(f.mode === 'sheet' ? row('calm', 'Floor measured in metres') : row('notice', 'Floor estimated', 'Measuring makes distances accurate. Go back two steps to measure.'));
+    out.push(f.mode === 'walk' ? row('calm', 'Floor measured by walking') : f.mode === 'sheet' ? row('calm', 'Floor measured with an A4 sheet') : row('notice', 'Floor estimated', 'Measuring makes distances accurate. Go back to step 2 to measure.'));
     out.push(zones.length ? row('calm', `${zones.length} ${zones.length === 1 ? 'danger' : 'dangers'} marked`, zones.map(z => labelOf(z)).join(', ')) : row('notice', 'No dangers marked'));
     out.push(row('calm', `${H.settings.name || 'Your child'}, ${H.stageName()}`));
     out.push(v.ok ? row('calm', v.text) : row('notice', v.text, v.detail));
@@ -276,15 +274,12 @@ export class Setup {
   pointerDown(p) {
     const id = STEPS[this.step].id;
     if (id === 'hazards' && this.drawKind) { this.drag = { x0: p.u, y0: p.v, x1: p.u, y1: p.v }; return 'capture'; }
-    if (id === 'measure') {
-      this.calibMsg = null;
-      this.calib.push(p);
-      if (this.calib.length === 4) this.finishCalib();
-      this.render();
-      return true;
-    }
+    if (id === 'measure') return this.ms.pointerDown(p);
     return false;
   }
+
+  // Pose landmarks of every processed frame while setup is open.
+  onPose(lists, now) { if (this.isOpen && this.id === 'measure') this.ms.onPose(lists, now); }
 
   pointerMove(p) { if (this.drag && p) { this.drag.x1 = p.u; this.drag.y1 = p.v; } }
 
@@ -295,16 +290,9 @@ export class Setup {
     if (z.x1 - z.x0 > 0.02 && z.y1 - z.y0 > 0.02) { this.h.addZone(z); this.drawKind = null; this.render(); }
   }
 
-  finishCalib() {
-    const H = this.h, r = H.floor().setSheet(this.calib, H.aspect());
-    if (r.ok) { H.settings.sheet = this.calib.map(p => ({ u: p.u, v: p.v })); H.save(); this.calibMsg = { ok: true, text: 'Floor measured. Distances are now in metres.' }; }
-    else this.calibMsg = { ok: false, text: r.error };
-    this.calib = [];
-  }
-
   draw(ctx, vp) {
     const id = STEPS[this.step].id;
-    if (id === 'measure') D.drawCalib(ctx, vp, this.calib, this.h.floor());
+    if (id === 'measure') this.ms.draw(ctx, vp);
     if (id === 'hazards') {
       if (this.proposals.length) D.drawProposals(ctx, vp, this.proposals);
       if (this.drag) D.drawDrag(ctx, vp, this.drag, this.drawKind);
@@ -314,7 +302,7 @@ export class Setup {
   hint() {
     const id = STEPS[this.step].id;
     if (id === 'hazards') return this.drawKind ? `Drag a box over the ${HAZARDS[this.drawKind].label.toLowerCase()}` : 'Choose what the danger is, then drag over it';
-    if (id === 'measure' && !(this.h.floor().mode === 'sheet' && !this.calib.length)) return `Tap corner ${Math.min(4, this.calib.length + 1)} of the A4 sheet`;
+    if (id === 'measure') return this.ms.hint();
     return '';
   }
 }

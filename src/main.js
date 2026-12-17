@@ -26,7 +26,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', stage: 'crawler', lang: 'hi', phraseHi: '{name}, रुको! इधर आओ!', phraseEn: '{name}, stop! Come here!',
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, setupDone: false, setupStep: 0, guide: false, famName: '',
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '',
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -137,6 +137,7 @@ function process(now) {
   const people = [];
   for (const lm of lists) { const p = toPerson(lm); if (p) people.push(p); }
   A.tracker.update(people, now, A.floor, A.aspect);
+  if (A.mode === 'live' && setup.isOpen) setup.onPose(lists, now);
   const t2 = performance.now();
   // Guarding starts when setup is done: while it is open the engine sees an empty room and cannot alert.
   const snap = A.engine.step(now, A.mode === 'live' && setup.isOpen ? [] : A.tracker.tracks);
@@ -428,7 +429,12 @@ function stopCamera() {
   try { A.stream?.getTracks().forEach(t => t.stop()); } catch {}
   A.stream = null; A.video.srcObject = null;
 }
+// Measured by walking (same camera and picture shape only), else an A4 sheet, else an assumed camera.
 function applyFloor() {
+  const w = settings.walk, camId = A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || '';
+  if (w && Math.abs(w.aspect - A.aspect) < 0.02 && (!w.cameraId || !camId || w.cameraId === camId)) {
+    try { A.floor.setCamera(w.cam, A.aspect); return; } catch {}
+  }
   if (settings.sheet && A.floor.setSheet(settings.sheet, A.aspect).ok) return;
   A.floor.setAssumed({ heightM: 1.6, tiltDeg: 28, hfovDeg: 68 }, A.aspect);
 }
@@ -499,6 +505,8 @@ const setup = new Setup({
   },
   testVoice: () => { voice.unlock(); const text = (settings.lang === 'hi' ? settings.phraseHi : settings.phraseEn).replaceAll('{name}', settings.name); voice.alert({ text, lang: settings.lang, rhyme: false, useClip: settings.useClip }); },
   speak: text => { voice.unlock(); voice.speak(text, 'en'); },
+  say: text => { if (settings.guide) { voice.unlock(); voice.speak(text, 'en'); } },
+  setMinFps: fps => A.governor?.setMin(fps),
   showSetup: open => {
     $('#tabs').hidden = open;
     for (const p of ['live', 'events', 'insights', 'settings']) $('#pane-' + p).hidden = open || A.tab !== p;
@@ -694,7 +702,7 @@ function draw() {
   ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, A.cssW, A.cssH);
   const vp = A.vp;
   if (A.mode === 'sim') { A.sim.drawRoom(ctx, vp); A.sim.drawActors(ctx, vp); }
-  else if (A.videoReady && !settings.privacy) ctx.drawImage(A.video, vp.x, vp.y, vp.w, vp.h);
+  else if (A.videoReady && !settings.privacy) ctx.drawImage(setup.frozen || A.video, vp.x, vp.y, vp.w, vp.h);
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
   const inSetup = A.mode === 'live' && setup.isOpen;
   D.drawZones(ctx, vp, A.zones, id => A.engine.state(id));
@@ -824,7 +832,7 @@ function renderLive() {
   const ladder = lvl === 'sos' ? 'sos' : lvl === 'escalate' ? 'escalate' : lvl === 'voice' ? 'voice' : lvl === 'notice' ? 'notice' : 'watch';
   $$('#ladder li').forEach(li => li.classList.toggle('on', li.dataset.l === ladder));
   D.drawFloorMap($('#map'), A.floor, A.zones, id => eng.state(id), snap, A.tracker.tracks);
-  $('#mapMode').textContent = A.floor.mode === 'sheet' ? 'Measured with an A4 sheet' : A.floor.mode === 'assumed' ? 'Estimated' : '';
+  $('#mapMode').textContent = { sheet: 'Measured with an A4 sheet', walk: 'Measured by walking', assumed: 'Estimated' }[A.floor.mode] || '';
   const g = A.governor, b = g.battery;
   const rows = [
     ['Pose', A.mode === 'sim' ? 'Simulated people, same 33 points' : A.vision ? `${A.vision.kind === 'full' ? 'High accuracy' : 'Fast'}, ${A.vision.delegate}, ${A.timings.pose.toFixed(0)} ms` : 'Loading'],
