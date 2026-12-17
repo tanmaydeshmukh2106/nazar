@@ -44,14 +44,23 @@ export class FamilyHost {
     });
   }
 
+  // One link per family phone: a phone that dials again replaces its old link, so nothing arrives twice,
+  // and the old link closing later does not remove the new one.
   _accept(conn) {
     conn.on('open', () => {
+      const old = this.conns.get(conn.peer);
       const entry = { conn, name: (conn.metadata && conn.metadata.name) || 'Family phone' };
       this.conns.set(conn.peer, entry);
-      this.h.onJoin?.(entry);
+      if (old && old.conn !== conn) { try { old.conn.close(); } catch {} }
+      else this.h.onJoin?.(entry);
     });
-    conn.on('data', msg => this.h.onMessage?.(msg, this.conns.get(conn.peer)));
-    conn.on('close', () => { const e = this.conns.get(conn.peer); this.conns.delete(conn.peer); if (e) this.h.onLeave?.(e); });
+    conn.on('data', msg => { const e = this.conns.get(conn.peer); if (e?.conn === conn) this.h.onMessage?.(msg, e); });
+    conn.on('close', () => {
+      const e = this.conns.get(conn.peer);
+      if (e?.conn !== conn) return;
+      this.conns.delete(conn.peer);
+      this.h.onLeave?.(e);
+    });
     conn.on('error', () => {});
   }
 
@@ -81,15 +90,26 @@ export class FamilyClient {
     this._dial();
   }
 
+  // Only the newest link counts: an older one that opens late is closed and its messages are ignored.
   _dial() {
     if (this.closed || !this.peer) return;
+    clearTimeout(this.retry);
+    const prev = this.conn;
+    this.conn = null;
+    try { prev?.close(); } catch {}
     this.h.onStatus?.('connecting');
     const conn = this.peer.connect(PREFIX + this.code, { reliable: true, metadata: { name: this.name } });
     this.conn = conn;
-    const timer = setTimeout(() => { if (!conn.open) { try { conn.close(); } catch {} this._later(); } }, 9000);
-    conn.on('open', () => { clearTimeout(timer); this.h.onStatus?.('open'); try { conn.send({ type: 'join', name: this.name }); } catch {} });
-    conn.on('data', m => this.h.onMessage?.(m));
-    conn.on('close', () => { clearTimeout(timer); this.h.onStatus?.('closed'); this._later(); });
+    const live = () => this.conn === conn;
+    const timer = setTimeout(() => { if (live() && !conn.open) this._later(); }, 9000);
+    conn.on('open', () => {
+      clearTimeout(timer);
+      if (!live()) { try { conn.close(); } catch {} return; }
+      this.h.onStatus?.('open');
+      try { conn.send({ type: 'join', name: this.name }); } catch {}
+    });
+    conn.on('data', m => { if (live()) this.h.onMessage?.(m); });
+    conn.on('close', () => { clearTimeout(timer); if (live()) { this.h.onStatus?.('closed'); this._later(); } });
     conn.on('error', () => {});
   }
 
