@@ -1,5 +1,6 @@
 // Floor map: image (u, v in 0..1) <-> floor plane in metres, through a homography.
-// Calibrated from an A4 sheet on the floor, or from an assumed camera pose when not calibrated.
+// Calibrated from an A4 sheet on the floor, from a camera measured by walking (src/calib/walk.js), or from an
+// assumed camera pose when not calibrated.
 
 export const A4 = { w: 0.210, l: 0.297 };
 
@@ -46,15 +47,17 @@ function apply(H, x, y) {
 }
 
 // Pinhole camera looking down at the floor. Returns (X, Y, Z) metres -> {u, v}.
-export function projector({ heightM, tiltDeg, hfovDeg }, aspect) {
-  const th = tiltDeg * Math.PI / 180;
+// Roll turns the image counter-clockwise by the roll angle (the phone turned clockwise), as in sensors.js.
+export function projector({ heightM, tiltDeg, hfovDeg, rollDeg = 0 }, aspect) {
+  const th = tiltDeg * Math.PI / 180, ro = rollDeg * Math.PI / 180;
   const f = (aspect / 2) / Math.tan(hfovDeg * Math.PI / 360);
-  const s = Math.sin(th), c = Math.cos(th);
+  const s = Math.sin(th), c = Math.cos(th), sr = Math.sin(ro), cr = Math.cos(ro);
   return (X, Y, Z) => {
     const ry = Y - heightM;
     const yc = ry * c + Z * s, zc = -ry * s + Z * c;
     if (zc <= 0.05) return null;
-    return { u: (aspect / 2 + f * X / zc) / aspect, v: 0.5 - f * yc / zc, depth: zc };
+    const xn = X / zc, yn = yc / zc;
+    return { u: (aspect / 2 + f * (xn * cr - yn * sr)) / aspect, v: 0.5 - f * (xn * sr + yn * cr), depth: zc };
   };
 }
 
@@ -78,13 +81,17 @@ export class Floor {
   }
   get ready() { return !!this.H; }
 
-  setAssumed(cam, aspect) {
+  setAssumed(cam, aspect) { this.setCamera(cam, aspect, 'assumed'); }
+
+  // A known camera (height, tilt, roll, field of view): the homography through four projected floor points is exact.
+  setCamera(cam, aspect, mode = 'walk') {
     const proj = projector(cam, aspect);
     const fl = [[-1, 2.5], [1, 2.5], [1, 4.5], [-1, 4.5]];
-    const img = fl.map(([x, z]) => { const p = proj(x, 0, z); return [p.u, p.v]; });
+    const img = fl.map(([x, z]) => { const p = proj(x, 0, z); return p ? [p.u, p.v] : null; });
+    if (img.some(p => !p)) throw new Error('floor not in front of the camera');
     this.aspect = aspect;
     this._set(img, fl);
-    this.mode = 'assumed'; this.cam = cam; this.sheet = null;
+    this.mode = mode; this.cam = cam; this.sheet = null;
   }
 
   // points: four {u, v} taps on the corners of an A4 sheet, long side pointing away from the phone.

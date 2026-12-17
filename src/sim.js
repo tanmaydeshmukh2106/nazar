@@ -38,7 +38,7 @@ const PHASES = [
 const EXPECT = [3, 3.8, 3.8, 4.2, 5.6, 3.6, 7, 1.6, 5.0, 2.6];
 export const SIM_LENGTH = EXPECT.reduce((a, b) => a + b, 0);
 
-function joints(pose, ph) {
+export function joints(pose, ph) {
   const J = Array.from({ length: 33 }, () => [0, 0, 0]);
   const S = (i, x, y, z) => { J[i][0] = x; J[i][1] = y; J[i][2] = z; };
   const s = Math.sin(ph);
