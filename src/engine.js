@@ -27,6 +27,7 @@ export class Engine {
   constructor(emit) {
     this.emit = emit || (() => {});
     this.zones = []; this.zs = new Map();
+    this.factors = new Map();
     this.profile = { name: 'Aaru', stage: 'crawler' };
     this.floor = null;
     this.reset();
@@ -46,8 +47,11 @@ export class Engine {
   setZones(zones) {
     this.zones = zones;
     for (const z of zones) if (!this.zs.has(z.id)) this.zs.set(z.id, fresh());
-    for (const id of [...this.zs.keys()]) if (!zones.some(z => z.id === id)) this.zs.delete(id);
+    for (const id of [...this.zs.keys()]) if (!zones.some(z => z.id === id)) { this.zs.delete(id); this.factors.delete(id); }
   }
+  // Scales a hazard's severity, for example 0.1 while a taught door is seen closed. Unset means 1.
+  setFactor(id, f) { this.factors.set(id, f); }
+  severity(z, hz) { return hz.S * (this.factors.get(z.id) ?? 1); }
   state(id) { return this.zs.get(id); }
 
   segment(z) {
@@ -77,7 +81,7 @@ export class Engine {
       const s = this.zs.get(z.id), hz = HAZARDS[z.kind] || HAZARDS.stove;
       s.seg = this.segment(z);
       if (child) this._geometry(z, s, hz, child, stage, nearD, waterLive);
-      else Object.assign(s, { S: hz.S, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0, contact: false, supervised: false, supReason: '', near: null });
+      else Object.assign(s, { S: this.severity(z, hz), P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0, contact: false, supervised: false, supReason: '', near: null });
       this._ladder(z, s, now, child);
       if (child && (s.dEff < CFG.governor.nearM || s.eta < CFG.governor.nearEtaS)) near = true;
       if (s.state !== 'watch') near = true;
@@ -115,8 +119,8 @@ export class Engine {
     let supervised = false, supReason = '';
     if (nearD <= R.adultReachM) { supervised = true; supReason = 'reach'; }
     else if (isFinite(nearD) && isFinite(eta) && nearD / R.adultSpeed + R.adultReactS <= eta) { supervised = true; supReason = 'intercept'; }
-    const G = supervised ? R.supervisedG : 1;
-    Object.assign(s, { S: hz.S, P, A, G, Rraw: hz.S * P * A, R: hz.S * P * A * G, dFloor, dEff, eta, vToward, contact, supervised, supReason, near: nearPt });
+    const G = supervised ? R.supervisedG : 1, S = this.severity(z, hz);
+    Object.assign(s, { S, P, A, G, Rraw: S * P * A, R: S * P * A * G, dFloor, dEff, eta, vToward, contact, supervised, supReason, near: nearPt });
   }
 
   _ladder(z, s, now, child) {

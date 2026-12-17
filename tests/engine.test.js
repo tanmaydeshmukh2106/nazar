@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine } from '../src/engine.js';
 import { CFG } from '../src/config.js';
-import { assumedFloor, zoneAt, track } from './helpers.js';
+import { assumedFloor, zoneAt, track, close } from './helpers.js';
 
 const DT = 1000 / 30;
 
@@ -45,6 +45,19 @@ test('a lone child heading for the door gets a notice first, then the voice befo
   assert.ok(start.now < voice.now, 'notice comes before the voice');
   assert.ok(voice.s.dEff > 0, `the voice plays before the child is within arm's reach (dEff ${voice.s.dEff.toFixed(2)} m)`);
   assert.ok(voice.now - start.now >= CFG.ladder.noticeHoldMs - DT, 'the notice was held before escalating to the voice');
+});
+
+test('the same approach stays silent while the door is seen closed, and acts again once it is open', () => {
+  const { eng, events } = setup();
+  eng.setFactor('door', 0.1);
+  approach(eng, { events });
+  assert.equal(events.filter(e => e.type === 'voice' || e.type === 'start').length, 0, 'no notice and no voice');
+  close(eng.state('door').S, 0.1, 1e-9);
+  const again = setup();
+  again.eng.setFactor('door', 0.1);
+  again.eng.setFactor('door', 1);
+  approach(again.eng, { events: again.events, untilEvent: ['voice'] });
+  assert.ok(again.events.some(e => e.type === 'voice'), 'open again: the voice plays');
 });
 
 test('the same approach stays silent while an adult is within reach', () => {
