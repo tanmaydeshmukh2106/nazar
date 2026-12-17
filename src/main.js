@@ -138,7 +138,8 @@ function process(now) {
   for (const lm of lists) { const p = toPerson(lm); if (p) people.push(p); }
   A.tracker.update(people, now, A.floor, A.aspect);
   const t2 = performance.now();
-  const snap = A.engine.step(now, A.tracker.tracks);
+  // Guarding starts when setup is done: while it is open the engine sees an empty room and cannot alert.
+  const snap = A.engine.step(now, A.mode === 'live' && setup.isOpen ? [] : A.tracker.tracks);
   const t3 = performance.now();
   A.recorder.push(now, A.tracker.tracks);
   A.governor.update(now, snap);
@@ -755,7 +756,8 @@ function gate(title, text, buttons = [], busy = false) {
 
 function ui() {
   const snap = A.snap, g = A.governor;
-  setStatus(snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' });
+  if (A.mode === 'live' && setup.isOpen) setStatus({ level: 'idle', title: 'Setting up', detail: 'Guarding starts when setup is done.' });
+  else setStatus(snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' });
   const tierText = { hazard: 'near a hazard', present: 'people in view', idle: 'room empty' }[g.tier];
   const chip = $('#chipFps');
   chip.textContent = `${g.fps} fps, ${tierText}`;
