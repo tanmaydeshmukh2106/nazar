@@ -1,11 +1,15 @@
 // Drawing: camera overlay, floor map and keypoint replays.
 import { BONES, HAZARDS, CFG } from './config.js';
 
+// Colour means risk. People and hazards at rest are drawn in greys; only a rising risk adds colour.
 export const COLORS = {
-  watch: '#22c55e', notice: '#f5a524', voice: '#ef4444', escalate: '#e11d74', sos: '#dc2626', calm: '#3b82f6',
-  child: '#facc15', adult: '#60a5fa', zone: '#94a3b8',
+  ink: '#0B0C0E', ink1: '#111316', line: '#24282D', line2: '#2F343A',
+  text: '#ECEEF0', text2: '#A3AAB2', text3: '#7A828B',
+  calm: '#3FB950', notice: '#E3B341', voice: '#F0883E', escalate: '#F85149', sos: '#F85149',
+  watch: '#7A828B', child: '#ECEEF0', adult: '#A3AAB2', zone: '#7A828B',
 };
-const STATE_RGB = { watch: '34,197,94', notice: '245,165,36', voice: '239,68,68' };
+const STATE_RGB = { watch: '163,170,178', notice: '227,179,65', voice: '240,136,62', escalate: '248,81,73' };
+const MONO = '"JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
 
 export function viewport(W, H, aspect) {
   let w = W, h = W / aspect;
@@ -16,7 +20,7 @@ export function viewport(W, H, aspect) {
 const X = (vp, u) => vp.x + u * vp.w;
 const Y = (vp, v) => vp.y + v * vp.h;
 
-function chip(ctx, x, y, text, bg, fg = '#fff', size = 12) {
+function chip(ctx, x, y, text, bg, fg = COLORS.ink, size = 12) {
   ctx.font = `600 ${size}px Inter, system-ui, sans-serif`;
   const w = ctx.measureText(text).width + 12, h = size + 9;
   ctx.fillStyle = bg;
@@ -36,9 +40,9 @@ export function roundRect(ctx, x, y, w, h, r) {
 export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
   for (const z of zones) {
     const st = stateOf ? stateOf(z.id) : null, state = st?.state || 'watch';
-    const rgb = STATE_RGB[state];
+    const rgb = STATE_RGB[state] || STATE_RGB.watch;
     const x = X(vp, z.x0), y = Y(vp, z.y0), w = (z.x1 - z.x0) * vp.w, h = (z.y1 - z.y0) * vp.h;
-    ctx.fillStyle = `rgba(${rgb},${state === 'voice' ? 0.26 : state === 'notice' ? 0.18 : 0.08})`;
+    ctx.fillStyle = `rgba(${rgb},${state === 'watch' ? 0.06 : state === 'notice' ? 0.16 : 0.24})`;
     ctx.fillRect(x, y, w, h);
     ctx.setLineDash(state === 'watch' ? [6, 5] : []);
     ctx.strokeStyle = `rgba(${rgb},${state === 'watch' ? 0.75 : 1})`; ctx.lineWidth = state === 'watch' ? 1.5 : 2.5;
@@ -50,30 +54,32 @@ export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
     const label = z.label || HAZARDS[z.kind]?.label || 'Zone';
     let text = label;
     if (st && state !== 'watch' && isFinite(st.eta) && st.eta > 0) text += `  ${st.eta.toFixed(1)} s`;
-    chip(ctx, x, Math.max(vp.y + 22, y - 4), text, `rgba(${rgb},0.92)`, state === 'notice' ? '#1a1205' : '#fff', opts.small ? 11 : 12);
+    chip(ctx, x, Math.max(vp.y + 22, y - 4), text, `rgba(${rgb},0.95)`, COLORS.ink, opts.small ? 11 : 12);
   }
 }
 
 export function drawDrag(ctx, vp, r, kind) {
   const x = X(vp, Math.min(r.x0, r.x1)), y = Y(vp, Math.min(r.y0, r.y1));
   const w = Math.abs(r.x1 - r.x0) * vp.w, h = Math.abs(r.y1 - r.y0) * vp.h;
-  ctx.fillStyle = 'rgba(45,212,191,0.15)'; ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
-  chip(ctx, x, Math.max(vp.y + 22, y - 4), HAZARDS[kind]?.label || 'Zone', 'rgba(45,212,191,0.95)', '#042f2a');
+  ctx.fillStyle = 'rgba(236,238,240,0.10)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = COLORS.text; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+  chip(ctx, x, Math.max(vp.y + 22, y - 4), HAZARDS[kind]?.label || 'Zone', COLORS.text, COLORS.ink);
 }
 
 export function drawProposals(ctx, vp, props) {
   props.forEach((p, i) => {
     const x = X(vp, p.box.x0), y = Y(vp, p.box.y0), w = (p.box.x1 - p.box.x0) * vp.w, h = (p.box.y1 - p.box.y0) * vp.h;
-    ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
-    chip(ctx, x, Math.max(vp.y + 22, y - 4), `${i + 1}. ${HAZARDS[p.kind].label}?`, 'rgba(45,212,191,0.95)', '#042f2a', 11);
+    ctx.strokeStyle = COLORS.text; ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
+    chip(ctx, x, Math.max(vp.y + 22, y - 4), `${i + 1}. ${HAZARDS[p.kind].label}?`, COLORS.text, COLORS.ink, 11);
   });
 }
 
 function pt(vp, p) { return [X(vp, p.x), Y(vp, p.y)]; }
 
-export function drawSkeleton(ctx, vp, pts, color, lw = 3) {
+export function drawSkeleton(ctx, vp, pts, color, lw = 3, keyline = false) {
   const ok = i => pts[i] && pts[i].v > 0.5;
+  // A dark keyline under the bones keeps a light skeleton readable on a bright camera frame.
+  if (keyline) drawSkeleton(ctx, vp, pts, 'rgba(11,12,14,0.55)', lw + 3, false);
   ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = 'round';
   for (const [a, b] of BONES) {
     if (!ok(a) || !ok(b)) continue;
@@ -96,11 +102,9 @@ export function drawPeople(ctx, vp, tracks, childName) {
   for (const t of tracks) {
     if (!t.visible) continue;
     const child = t.role === 'child', col = child ? COLORS.child : COLORS.adult;
-    ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = child ? 10 : 6;
-    drawSkeleton(ctx, vp, t.person.pts, col, Math.max(2.5, vp.w / 380));
-    ctx.restore();
+    drawSkeleton(ctx, vp, t.person.pts, col, Math.max(child ? 3 : 2.5, vp.w / (child ? 340 : 400)), true);
     const b = t.person.box;
-    chip(ctx, X(vp, b.x0), Math.max(vp.y + 22, Y(vp, b.y0) - 6), child ? childName : 'Adult', child ? 'rgba(250,204,21,0.95)' : 'rgba(96,165,250,0.95)', child ? '#1f1a03' : '#04121f', 11);
+    chip(ctx, X(vp, b.x0), Math.max(vp.y + 22, Y(vp, b.y0) - 6), child ? childName : 'Adult', child ? COLORS.text : COLORS.line2, child ? COLORS.ink : COLORS.text, 11);
   }
 }
 
@@ -115,22 +119,22 @@ export function drawFloorAids(ctx, vp, floor, snap) {
       for (let i = 0; i <= 40; i++) { const t = i / 40 * Math.PI * 2; pts.push(toImg(a.floor.x + CFG.reach.adultReachM * Math.cos(t), a.floor.z + CFG.reach.adultReachM * Math.sin(t))); }
       if (pts.every(Boolean)) {
         ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-        ctx.fillStyle = 'rgba(96,165,250,0.07)'; ctx.fill();
-        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(96,165,250,0.6)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = 'rgba(163,170,178,0.06)'; ctx.fill();
+        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(163,170,178,0.7)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
       }
     }
     const c = snap.child;
     if (c.floor && c.speed > 0.08) {
       const a = toImg(c.floor.x, c.floor.z), b = toImg(c.floor.x + c.vel.x * 1.5, c.floor.z + c.vel.z * 1.5);
       if (a && b) {
-        ctx.strokeStyle = 'rgba(250,204,21,0.9)'; ctx.lineWidth = 2.5; ctx.setLineDash([7, 6]);
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(236,238,240,0.9)'; ctx.lineWidth = 2.5; ctx.setLineDash([2, 6]); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'butt';
         const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        ctx.fillStyle = 'rgba(250,204,21,0.95)'; ctx.beginPath();
+        ctx.fillStyle = COLORS.text; ctx.beginPath();
         ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 11 * Math.cos(ang - 0.45), b[1] - 11 * Math.sin(ang - 0.45));
         ctx.lineTo(b[0] - 11 * Math.cos(ang + 0.45), b[1] - 11 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
       }
-      if (a) { ctx.fillStyle = 'rgba(250,204,21,0.95)'; ctx.beginPath(); ctx.ellipse(a[0], a[1], 7, 3.5, 0, 0, Math.PI * 2); ctx.fill(); }
+      if (a) { ctx.fillStyle = COLORS.text; ctx.beginPath(); ctx.ellipse(a[0], a[1], 7, 3.5, 0, 0, Math.PI * 2); ctx.fill(); }
     }
   }
 }
@@ -139,16 +143,16 @@ export function drawCalib(ctx, vp, pts, floor) {
   if (floor?.mode === 'sheet' && floor.sheet && !pts.length) {
     const q = floor.sheet.img;
     ctx.beginPath(); q.forEach(([u, v], i) => (i ? ctx.lineTo(X(vp, u), Y(vp, v)) : ctx.moveTo(X(vp, u), Y(vp, v)))); ctx.closePath();
-    ctx.fillStyle = 'rgba(45,212,191,0.25)'; ctx.fill(); ctx.strokeStyle = '#2dd4bf'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = 'rgba(236,238,240,0.18)'; ctx.fill(); ctx.strokeStyle = COLORS.text; ctx.lineWidth = 2; ctx.stroke();
   }
   pts.forEach((p, i) => {
     const x = X(vp, p.u), y = Y(vp, p.v);
-    ctx.fillStyle = '#2dd4bf'; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#042f2a'; ctx.font = '700 10px Inter, system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = COLORS.text; ctx.beginPath(); ctx.arc(x, y, 8, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = COLORS.ink; ctx.font = `500 10px ${MONO}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), x, y + 0.5); ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
   });
   if (pts.length > 1) {
-    ctx.strokeStyle = 'rgba(45,212,191,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath();
+    ctx.strokeStyle = 'rgba(236,238,240,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath();
     pts.forEach((p, i) => (i ? ctx.lineTo(X(vp, p.u), Y(vp, p.v)) : ctx.moveTo(X(vp, p.u), Y(vp, p.v))));
     if (pts.length === 4) ctx.closePath();
     ctx.stroke();
@@ -164,8 +168,8 @@ export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#0d1218'; ctx.fillRect(0, 0, W, H);
-  if (!floor || !floor.ready) { ctx.fillStyle = '#8592a0'; ctx.font = '13px Inter, system-ui, sans-serif'; ctx.fillText('Floor map appears once the camera starts.', 12, 24); return; }
+  ctx.fillStyle = COLORS.ink1; ctx.fillRect(0, 0, W, H);
+  if (!floor || !floor.ready) { ctx.fillStyle = COLORS.text3; ctx.font = '14px Inter, system-ui, sans-serif'; ctx.fillText('Floor map appears once the camera starts.', 12, 24); return; }
   // Visible floor (camera view) polygon.
   const view = [];
   for (const [u, v] of [[0, 0.995], [1, 0.995]]) { const f = floor.toFloor(u, v); if (f) view.push(f); }
@@ -187,20 +191,20 @@ export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
   const ox = (W - (maxX - minX) * s) / 2, oy = (H - (maxZ - minZ) * s) / 2;
   const M = (x, z) => [ox + (x - minX) * s, H - oy - (z - minZ) * s];
   // 1 m grid.
-  ctx.strokeStyle = 'rgba(148,163,184,0.09)'; ctx.lineWidth = 1;
+  ctx.strokeStyle = COLORS.line; ctx.lineWidth = 1;
   for (let x = Math.ceil(minX); x <= maxX; x++) { const a = M(x, minZ), b = M(x, maxZ); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
   for (let z = Math.ceil(minZ); z <= maxZ; z++) { const a = M(minX, z), b = M(maxX, z); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); }
   if (view.length >= 4) {
     ctx.beginPath(); [view[0], view[1], view[2], view[3]].forEach((p, i) => { const m = M(p.x, p.z); i ? ctx.lineTo(m[0], m[1]) : ctx.moveTo(m[0], m[1]); }); ctx.closePath();
-    ctx.fillStyle = 'rgba(148,163,184,0.06)'; ctx.fill(); ctx.strokeStyle = 'rgba(148,163,184,0.25)'; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(163,170,178,0.04)'; ctx.fill(); ctx.strokeStyle = COLORS.line2; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
   }
   if (floor.mode === 'sheet') {
     ctx.beginPath(); [[0, 0], [0.21, 0], [0.21, 0.297], [0, 0.297]].forEach(([x, z], i) => { const m = M(x, z); i ? ctx.lineTo(m[0], m[1]) : ctx.moveTo(m[0], m[1]); });
-    ctx.closePath(); ctx.fillStyle = 'rgba(241,245,249,0.8)'; ctx.fill();
+    ctx.closePath(); ctx.fillStyle = 'rgba(236,238,240,0.8)'; ctx.fill();
   }
   ctx.font = '600 11px Inter, system-ui, sans-serif';
   for (const { z, seg } of segs) {
-    const st = stateOf(z.id)?.state || 'watch', col = `rgb(${STATE_RGB[st]})`;
+    const st = stateOf(z.id)?.state || 'watch', col = `rgb(${STATE_RGB[st] || STATE_RGB.watch})`;
     const a = M(seg[0].x, seg[0].z), b = M(seg[1].x, seg[1].z);
     ctx.strokeStyle = col; ctx.lineWidth = 5; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.lineCap = 'butt';
@@ -212,21 +216,22 @@ export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
     if (t.role === 'child') {
       if (t.speed > 0.08) {
         const e = M(t.floor.x + t.vel.x * 1.5, t.floor.z + t.vel.z * 1.5);
-        ctx.strokeStyle = 'rgba(250,204,21,0.9)'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]);
-        ctx.beginPath(); ctx.moveTo(m[0], m[1]); ctx.lineTo(e[0], e[1]); ctx.stroke(); ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(236,238,240,0.9)'; ctx.lineWidth = 2; ctx.setLineDash([2, 5]); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(m[0], m[1]); ctx.lineTo(e[0], e[1]); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'butt';
       }
       ctx.fillStyle = COLORS.child; ctx.beginPath(); ctx.arc(m[0], m[1], 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = COLORS.child; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(m[0], m[1], 10, 0, Math.PI * 2); ctx.stroke();
     } else {
-      ctx.strokeStyle = 'rgba(96,165,250,0.5)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(163,170,178,0.55)'; ctx.setLineDash([3, 4]); ctx.lineWidth = 1.2;
       ctx.beginPath(); ctx.arc(m[0], m[1], CFG.reach.adultReachM * s, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = COLORS.adult; ctx.beginPath(); ctx.arc(m[0], m[1], 6, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = COLORS.adult; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(m[0], m[1], 6, 0, Math.PI * 2); ctx.stroke();
     }
   }
   // Scale bar.
   const sb = M(minX + 0.2, minZ + 0.25), sb2 = [sb[0] + s, sb[1]];
-  ctx.strokeStyle = '#cbd5e1'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sb[0], sb[1]); ctx.lineTo(sb2[0], sb2[1]); ctx.stroke();
-  ctx.fillStyle = '#cbd5e1'; ctx.font = '11px Inter, system-ui, sans-serif'; ctx.fillText('1 m', sb[0], sb[1] - 6);
-  if (snap?.child && floor.mode !== 'sheet') { ctx.fillStyle = '#8592a0'; ctx.fillText('Approximate: floor not measured', 10, 16); }
+  ctx.strokeStyle = COLORS.text2; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sb[0], sb[1]); ctx.lineTo(sb2[0], sb2[1]); ctx.stroke();
+  ctx.fillStyle = COLORS.text2; ctx.font = `500 11px ${MONO}`; ctx.fillText('1 m', sb[0], sb[1] - 6);
+  if (snap?.child && floor.mode === 'assumed') { ctx.fillStyle = COLORS.text3; ctx.font = '12px Inter, system-ui, sans-serif'; ctx.fillText('Approximate: floor not measured', 10, 16); }
 }
 
 // One frame of a keypoint replay.
@@ -236,9 +241,9 @@ export function drawReplay(cv, ev, frame, childName) {
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = '#0b0f14'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = COLORS.ink; ctx.fillRect(0, 0, W, H);
   const vp = viewport(W, H, ev.aspect || 16 / 9);
-  ctx.fillStyle = '#10161d'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
+  ctx.fillStyle = COLORS.ink1; ctx.fillRect(vp.x, vp.y, vp.w, vp.h);
   drawZones(ctx, vp, ev.zones, id => ({ state: id === ev.zoneId ? (ev.level === 'notice' ? 'notice' : 'voice') : 'watch', eta: Infinity }), { small: true });
   if (!frame) return;
   for (const p of frame.people) {
