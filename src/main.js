@@ -11,6 +11,8 @@ import { SoundCues } from './sound.js';
 import { FamilyHost, FamilyClient, cleanCode } from './family.js';
 import { Sim } from './sim.js';
 import * as D from './draw.js';
+import { Sensors } from './sensors.js';
+import { Setup } from './ui/setup.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -24,7 +26,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', stage: 'crawler', lang: 'hi', phraseHi: '{name}, रुको! इधर आओ!', phraseEn: '{name}, stop! Come here!',
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, setupDone: false, famName: '',
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, setupDone: false, setupStep: 0, guide: false, famName: '',
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -36,7 +38,7 @@ const A = {
   engine: null, tracker: null, floor: null, recorder: null, advisor: null, governor: null, sim: null,
   vision: null, sound: null, host: null, video: $('#video'), stream: null, videoReady: false, cams: [],
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
-  tab: 'live', setupStep: 0, drawKind: null, drag: null, calib: [], calibMsg: null, proposals: [], scanMsg: '',
+  tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
@@ -76,7 +78,7 @@ function initPipeline() {
   A.engine = new Engine(onEngine); A.engine.setFloor(A.floor);
   A.advisor = new Advisor({ events: () => A.recorder.events, stats: () => A.engine.stats, profile: () => A.engine.profile, zones: () => A.zones });
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
-    proposals: [], calib: [], calibMsg: null, drag: null, drawKind: null, scanMsg: '', handHits: 0, downgraded: false, paused: false,
+    handHits: 0, downgraded: false, paused: false,
     lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 } });
 }
 
@@ -86,7 +88,7 @@ function setMode(mode) {
   $('#caption').hidden = mode !== 'sim';
   $('#summary').hidden = true; $('#gate').hidden = true; $('#hint').hidden = true;
   $('#toasts').innerHTML = ''; $('#flash').className = 'flash';
-  $('#pane-setup').hidden = true; $('#tabs').hidden = false;
+  setup.close(); $('#pane-setup').hidden = true; $('#tabs').hidden = false;
   $('#simPause').textContent = 'Pause';
   $('#pairBox').hidden = true; $('#pairBtn').textContent = 'Pair a phone'; $('#pairBtn').disabled = false;
   setStatus({ level: 'idle', title: 'Starting', detail: '' });
@@ -266,35 +268,40 @@ async function loadScript(src) {
   await new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load failed')); document.head.appendChild(s); });
 }
 
+// Starts the family link once per session; setup and the Live tab share it.
+function ensureHost() {
+  if (A.host?.ready) return Promise.resolve(A.host.code);
+  if (A.hostStarting) return A.hostStarting;
+  const my = A.session, host = new FamilyHost();
+  A.host = host;
+  A.hostStarting = host.start({
+    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode }); },
+    onLeave: c => feed('info', `${c.name}’s phone left`),
+    onMessage: (m, c) => { if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow()); },
+  }).then(code => {
+    if (my !== A.session) { host.stop(); throw new Error('The guardian was closed.'); }
+    return code;
+  }).catch(e => { if (A.host === host) A.host = null; throw e; })
+    .finally(() => { A.hostStarting = null; });
+  return A.hostStarting;
+}
+
 $('#pairBtn').onclick = async () => {
-  if (A.host?.ready) { $('#pairBox').hidden = !$('#pairBox').hidden; return; }
-  const my = A.session;
-  $('#pairBtn').disabled = true; $('#pairBtn').textContent = 'Starting';
-  try {
-    const host = new FamilyHost();
-    A.host = host;
-    const code = await host.start({
-      onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode }); },
-      onLeave: c => feed('info', `${c.name}’s phone left`),
-      onMessage: (m, c) => { if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow()); },
-    });
-    if (my !== A.session) { host.stop(); return; }
-    await renderPairBox(code);
-    $('#pairBtn').textContent = 'Hide code';
-  } catch (e) {
-    A.host = null;
-    toast('Pairing is unavailable', String(e.message || e.type || e));
-    $('#pairBtn').textContent = 'Pair a phone';
-  }
+  if (A.host?.ready && !$('#pairBox').hidden) { $('#pairBox').hidden = true; $('#pairBtn').textContent = 'Show code'; return; }
+  $('#pairBtn').disabled = true;
+  if (!A.host?.ready) $('#pairBtn').textContent = 'Starting';
+  try { await renderPairBox(await ensureHost()); $('#pairBtn').textContent = 'Hide code'; }
+  catch (e) { toast('Pairing is unavailable', String(e.message || e.type || e)); $('#pairBtn').textContent = 'Pair a phone'; }
   $('#pairBtn').disabled = false;
 };
 
-async function renderPairBox(code) {
+async function renderPairBox(code, box = $('#pairBox'), big = false) {
   const link = `${location.origin}${location.pathname}#/family?code=${code}`;
   let qr = '';
   try { await loadScript(QR_LIB); const q = window.qrcode(0, 'M'); q.addData(link); q.make(); qr = `<img alt="QR code to join" src="${q.createDataURL(4, 0)}">`; } catch {}
-  const box = $('#pairBox');
-  box.innerHTML = `<div class="pair"><div class="qr">${qr}</div><div><div class="muted sm">Pairing code</div><div class="code">${esc(code)}</div><p>Scan with another phone, or open Nazar on it and choose “Join as a family phone”.</p><p class="mono">${esc(link)}</p></div></div>`;
+  box.innerHTML = big
+    ? `<p class="micro">Pairing code</p><p class="bigcode">${esc(code)}</p><p class="sm t2">On the family phone, open Nazar, choose “Join as a family phone” and type this code.</p>`
+    : `<div class="pair"><div class="qr">${qr}</div><div><div class="micro">Pairing code</div><div class="code">${esc(code)}</div><p>Scan with another phone, or open Nazar on it and choose “Join as a family phone”.</p><p class="mono">${esc(link)}</p></div></div>`;
   box.hidden = false;
 }
 
@@ -392,9 +399,12 @@ async function startGuard() {
   if (my !== A.session) { stopCamera(); return; }
   $('#gate').hidden = true;
   run(); keepAwake(); buildSettings();
+  if (!A.sensors) A.sensors = new Sensors();
+  A.sensors.start().catch(() => {});
   if (settings.sound) startSound();
-  if (!settings.setupDone || !A.zones.length) openSetup(0);
-  else toast('Guarding', `${A.zones.length} hazard ${A.zones.length === 1 ? 'zone' : 'zones'} loaded. Tap your child on screen to mark them.`);
+  if (!settings.setupDone) setup.open();
+  else if (!A.zones.length) setup.open(2);
+  else toast('Guarding', `Watching ${A.zones.length} ${A.zones.length === 1 ? 'danger' : 'dangers'}. Tap your child on screen to mark them.`);
 }
 
 async function startCamera(deviceId) {
@@ -460,67 +470,42 @@ function autoModel() {
   v.setModel('lite').then(() => toast('Switched to the fast pose model', 'This phone was too slow for the high-accuracy model.')).catch(() => {});
 }
 
-// ---------------------------------------------------------------- setup wizard (camera mode)
-function openSetup(step) {
-  A.setupStep = step; A.drawKind = null; A.drag = null; A.calib = []; A.calibMsg = null;
-  $('#tabs').hidden = true;
-  for (const p of ['live', 'events', 'insights', 'settings']) $('#pane-' + p).hidden = true;
-  $('#pane-setup').hidden = false;
-  renderSetup();
-}
-function closeSetup() {
-  $('#pane-setup').hidden = true; $('#tabs').hidden = false;
-  A.drawKind = null; A.drag = null; A.calib = []; A.proposals = [];
-  setTab('live');
-}
-
-function renderSetup() {
-  const s = A.setupStep, el = $('#pane-setup');
-  const stepper = `<ol class="stepper">${['Place', 'Hazards', 'Floor', 'Child'].map((n, i) => `<li class="${i === s ? 'on' : i < s ? 'done' : ''}">${i + 1}. ${n}</li>`).join('')}</ol>`;
-  let body = '';
-  if (s === 0) {
-    body = `<h2>Place the phone</h2><p>Nazar watches one room from one spot.</p>
-      <ul class="tips"><li>Prop the phone 1.5 to 2 m up, in landscape, looking down at the floor.</li><li>Keep the play area and its hazards in view.</li><li>Plug it in. The screen stays on while Nazar guards.</li></ul>
-      <label class="field"><span>Camera</span><select id="camSel">${camOptions()}</select></label>
-      <div class="foot-btns"><span></span><button class="btn primary" id="sNext">Next</button></div>`;
-  } else if (s === 1) {
-    body = `<h2>Mark the hazards</h2><p>Pick a hazard, then drag a box over it on the camera view. Include the spot where it meets the floor.</p>
-      <div class="kinds">${Object.entries(HAZARDS).map(([k, h]) => `<button class="kind ${A.drawKind === k ? 'on' : ''}" data-k="${k}">${esc(h.label)}</button>`).join('')}</div>
-      <div class="row" style="align-items:center;margin-bottom:10px"><button class="btn sm" id="scanBtn">Scan the room</button><span class="muted sm">${esc(A.scanMsg)}</span></div>
-      ${A.proposals.length ? `<ul class="zlist">${A.proposals.map((p, i) => `<li><span>${i + 1}. ${esc(HAZARDS[p.kind].label)} <span class="muted sm">(${esc(p.label)}, ${Math.round(p.score * 100)}%)</span></span><button data-add="${i}" style="color:#5eead4">Add</button></li>`).join('')}</ul>` : ''}
-      <ul class="zlist">${A.zones.map(z => `<li><span>${esc(labelOf(z))}</span><button data-del="${esc(z.id)}">Remove</button></li>`).join('') || '<li class="muted">No zones yet.</li>'}</ul>
-      <div class="foot-btns"><button class="btn ghost" id="sBack">Back</button><button class="btn primary" id="sNext" ${A.zones.length ? '' : 'disabled'}>Next</button></div>`;
-  } else if (s === 2) {
-    const m = A.calibMsg;
-    body = `<h2>Measure the floor</h2><p>Lay an A4 sheet flat on the floor near the middle of the view, long side pointing away from the phone. Then tap its four corners on the camera view.</p>
-      <div class="note ${m ? (m.ok ? 'ok' : 'bad') : ''}">${m ? esc(m.text) : A.floor.mode === 'sheet' ? 'Floor measured. Tap four corners again to redo it.' : `${A.calib.length} of 4 corners tapped.`}</div>
-      <div class="foot-btns"><button class="btn ghost" id="sBack">Back</button><div class="row"><button class="btn ghost" id="calReset">Clear taps</button>${A.floor.mode === 'sheet' ? '' : '<button class="btn" id="sSkip">Skip</button>'}<button class="btn primary" id="sNext" ${A.floor.mode === 'sheet' ? '' : 'disabled'}>Next</button></div></div>
-      <p class="muted sm">Skipping works, but distances are then estimated from a typical shelf height and are less accurate.</p>`;
-  } else {
-    body = `<h2>Your child</h2><div class="set-group">${childVoiceHtml(false)}</div>
-      <div class="foot-btns"><button class="btn ghost" id="sBack">Back</button><button class="btn primary" id="sDone">Start guarding</button></div>`;
-  }
-  el.innerHTML = `<div class="setup">${stepper}${body}</div>`;
-  const on = (id, fn) => { const b = el.querySelector('#' + id); if (b) b.onclick = fn; };
-  on('sNext', () => openSetupStep(s + 1));
-  on('sBack', () => openSetupStep(s - 1));
-  on('sSkip', () => { settings.sheet = null; save(); applyFloor(); openSetupStep(3); });
-  on('calReset', () => { A.calib = []; A.calibMsg = null; renderSetup(); });
-  on('scanBtn', scanRoom);
-  on('sDone', () => { settings.setupDone = true; save(); closeSetup(); toast('Guarding', `Watching ${A.zones.length} hazard ${A.zones.length === 1 ? 'zone' : 'zones'}. Tap your child on screen to mark them.`); });
-  el.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { A.drawKind = A.drawKind === b.dataset.k ? null : b.dataset.k; renderSetup(); });
-  el.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { A.zones = A.zones.filter(z => z.id !== b.dataset.del); persistZones(); renderSetup(); });
-  el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => {
-    const p = A.proposals[+b.dataset.add];
-    if (!p) return;
-    addZone({ id: 'z' + Date.now().toString(36), kind: p.kind, x0: p.box.x0, y0: p.box.y0, x1: p.box.x1, y1: Math.min(1, p.box.y1 + 0.02) });
-    A.proposals.splice(+b.dataset.add, 1); renderSetup();
-  });
-  const cam = el.querySelector('#camSel');
-  if (cam) cam.onchange = () => switchCamera(cam.value);
-  if (s === 3) wireChildVoice(el, false);
-}
-function openSetupStep(n) { A.setupStep = Math.max(0, Math.min(3, n)); A.drawKind = null; A.calib = []; A.calibMsg = null; renderSetup(); }
+// ---------------------------------------------------------------- room setup (camera mode), see src/ui/setup.js
+const setup = new Setup({
+  el: $('#pane-setup'),
+  settings, save,
+  floor: () => A.floor,
+  aspect: () => A.aspect,
+  applyFloor,
+  zones: () => A.zones,
+  addZone, removeZone,
+  cams: () => A.cams,
+  camId: () => A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || settings.cameraId,
+  switchCamera,
+  video: () => A.video,
+  cameraOk: () => A.videoReady,
+  videoSize: () => `${A.video.videoWidth} x ${A.video.videoHeight}`,
+  vision: () => A.vision,
+  sensors: () => A.sensors,
+  stageName: () => STAGES[settings.stage] || settings.stage,
+  childVoice: el => { el.innerHTML = childVoiceHtml(false); wireChildVoice(el, false); },
+  pairing: async (el, big) => { const code = await ensureHost(); if (el.isConnected) await renderPairBox(code, el, big); },
+  family: () => ({ count: A.host?.count || 0, names: A.host?.names() || [] }),
+  voiceState: () => {
+    if (settings.useClip && voice.clip) return { ok: true, text: 'Voice: your recording' };
+    if (settings.lang === 'hi' && !voice.hasHindi()) return { ok: false, text: 'Voice: no Hindi voice on this phone', detail: 'Record your own voice, or install Google’s Hindi voice in Android text-to-speech settings.' };
+    return { ok: true, text: `Voice: the phone’s ${settings.lang === 'hi' ? 'Hindi' : 'English'} voice` };
+  },
+  testVoice: () => { voice.unlock(); const text = (settings.lang === 'hi' ? settings.phraseHi : settings.phraseEn).replaceAll('{name}', settings.name); voice.alert({ text, lang: settings.lang, rhyme: false, useClip: settings.useClip }); },
+  speak: text => { voice.unlock(); voice.speak(text, 'en'); },
+  showSetup: open => {
+    $('#tabs').hidden = open;
+    for (const p of ['live', 'events', 'insights', 'settings']) $('#pane-' + p).hidden = open || A.tab !== p;
+    $('#pane-setup').hidden = !open;
+    if (!open) setTab('live');
+  },
+  done: () => toast('Guarding', `Watching ${A.zones.length} ${A.zones.length === 1 ? 'danger' : 'dangers'}. Tap your child on screen to mark them.`),
+});
 
 function camOptions() {
   const cur = A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || settings.cameraId;
@@ -532,36 +517,9 @@ async function switchCamera(id) {
   try { await startCamera(id); toast('Camera switched', ''); } catch { toast('Could not open that camera', ''); }
 }
 
-function addZone(z) { A.zones.push(z); persistZones(); A.drawKind = null; toast('Zone added', labelOf(z)); renderSetup(); }
+function addZone(z) { A.zones.push(z); persistZones(); toast('Danger marked', labelOf(z)); }
+function removeZone(id) { A.zones = A.zones.filter(z => z.id !== id); persistZones(); }
 function persistZones() { settings.zones = A.zones.map(z => ({ ...z })); save(); A.engine.setZones(A.zones); }
-
-function finishCalib() {
-  const r = A.floor.setSheet(A.calib, A.aspect);
-  if (r.ok) { settings.sheet = A.calib.map(p => ({ u: p.u, v: p.v })); save(); A.calibMsg = { ok: true, text: 'Floor measured. Distances are now in metres.' }; }
-  else A.calibMsg = { ok: false, text: r.error };
-  A.calib = [];
-}
-
-async function scanRoom() {
-  A.scanMsg = 'Loading the object model'; renderSetup();
-  try { await A.vision.ensureDetector(); } catch { A.scanMsg = 'Could not load the object model.'; renderSetup(); return; }
-  A.scanMsg = 'Looking around the room'; renderSetup();
-  const found = new Map();
-  for (let i = 0; i < 6; i++) {
-    try {
-      for (const o of A.vision.objects(A.video)) {
-        const kind = COCO_HAZARD[o.label];
-        if (!kind || o.score < 0.35) continue;
-        const prev = found.get(o.label);
-        if (!prev || prev.score < o.score) found.set(o.label, { ...o, kind });
-      }
-    } catch {}
-    await sleep(150);
-  }
-  A.proposals = [...found.values()];
-  A.scanMsg = A.proposals.length ? `Found ${A.proposals.length}. Add the ones that are real hazards.` : 'Nothing recognised. Draw the zones by hand.';
-  renderSetup();
-}
 
 // ---------------------------------------------------------------- child and voice controls (setup and settings)
 function childVoiceHtml(isSim) {
@@ -607,7 +565,7 @@ function wireChildVoice(root, isSim) {
   if (rhyme) rhyme.onchange = () => { settings.rhyme = rhyme.checked; save(); };
 }
 function rebuildChildVoice(root, isSim) {
-  if (root.id === 'pane-setup') renderSetup(); else buildSettings();
+  if (root.closest?.('#pane-setup')) setup.render(); else buildSettings();
 }
 
 // ---------------------------------------------------------------- settings
@@ -621,7 +579,7 @@ function buildSettings() {
       <label class="field"><span>Pose model</span><select id="stModel"><option value="full" ${settings.model === 'full' ? 'selected' : ''}>High accuracy</option><option value="lite" ${settings.model === 'lite' ? 'selected' : ''}>Fast</option></select></label>
       <label class="field"><span>Camera</span><select id="stCam">${camOptions()}</select></label>
     </div></div>
-    <div class="card"><div class="card-h"><h3>Room</h3></div><div class="row"><button class="btn" id="stZones">Edit hazard zones</button><button class="btn" id="stFloor">Measure the floor</button><button class="btn" id="stChild">Setup from the start</button></div></div>
+    <div class="card"><div class="card-h"><h3>Room</h3></div><div class="row"><button class="btn" id="stZones">Edit the dangers</button><button class="btn" id="stFloor">Measure the floor</button><button class="btn" id="stFamily">Add a family phone</button><button class="btn" id="stChild">Set up again</button></div></div>
     <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones and your recorded voice stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
   wireChildVoice(el, isSim);
   const on = (id, ev, fn) => { const x = el.querySelector('#' + id); if (x) x[ev] = fn; };
@@ -630,9 +588,10 @@ function buildSettings() {
   on('stPrivacy', 'onchange', e => { settings.privacy = e.target.checked; save(); });
   on('stModel', 'onchange', async e => { settings.model = e.target.value; save(); A.downgraded = true; try { await A.vision?.setModel(settings.model); toast('Pose model changed', ''); } catch {} });
   on('stCam', 'onchange', e => switchCamera(e.target.value));
-  on('stZones', 'onclick', () => openSetup(1));
-  on('stFloor', 'onclick', () => openSetup(2));
-  on('stChild', 'onclick', () => openSetup(0));
+  on('stZones', 'onclick', () => setup.open(2, { only: true }));
+  on('stFloor', 'onclick', () => setup.open(1, { only: true }));
+  on('stFamily', 'onclick', () => setup.open(4, { only: true }));
+  on('stChild', 'onclick', () => setup.open(0));
   on('stReset', 'onclick', () => {
     if (!confirm('Erase all settings, hazard zones, the floor measurement and your recorded voice from this browser?')) return;
     store.del('nazar.settings'); store.del('nazar.clip'); location.hash = '#/'; location.reload();
@@ -736,12 +695,13 @@ function draw() {
   if (A.mode === 'sim') { A.sim.drawRoom(ctx, vp); A.sim.drawActors(ctx, vp); }
   else if (A.videoReady && !settings.privacy) ctx.drawImage(A.video, vp.x, vp.y, vp.w, vp.h);
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
-  const setup = A.mode === 'live' && !$('#pane-setup').hidden;
+  const inSetup = A.mode === 'live' && setup.isOpen;
   D.drawZones(ctx, vp, A.zones, id => A.engine.state(id));
-  if (A.drag) D.drawDrag(ctx, vp, A.drag, A.drawKind);
-  if (setup && A.setupStep === 1 && A.proposals.length) D.drawProposals(ctx, vp, A.proposals);
-  if ((setup && A.setupStep === 2) || A.mode === 'sim') D.drawCalib(ctx, vp, setup ? A.calib : [], A.floor);
-  if (!setup) D.drawFloorAids(ctx, vp, A.floor, A.snap);
+  if (inSetup) setup.draw(ctx, vp);
+  else {
+    if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
+    D.drawFloorAids(ctx, vp, A.floor, A.snap);
+  }
   if (A.snap) D.drawPeople(ctx, vp, A.tracker.tracks, childName());
 }
 
@@ -755,21 +715,12 @@ function toNorm(e, clampIt) {
 canvas.addEventListener('pointerdown', e => {
   const p = toNorm(e, false);
   if (!p || A.mode !== 'live') return;
-  if (!$('#pane-setup').hidden) {
-    if (A.setupStep === 1 && A.drawKind) { A.drag = { x0: p.u, y0: p.v, x1: p.u, y1: p.v }; canvas.setPointerCapture(e.pointerId); }
-    else if (A.setupStep === 2) { A.calibMsg = null; A.calib.push(p); if (A.calib.length === 4) finishCalib(); renderSetup(); }
-    return;
-  }
+  if (setup.isOpen) { if (setup.pointerDown(p) === 'capture') canvas.setPointerCapture(e.pointerId); return; }
   const t = A.tracker.hit(p.u, p.v);
   if (t && A.tracker.markChild(t.id)) toast(`Marked as ${childName()}`, 'Nazar will follow this person as the child.');
 });
-canvas.addEventListener('pointermove', e => { if (A.drag) { const p = toNorm(e, true); A.drag.x1 = p.u; A.drag.y1 = p.v; } });
-canvas.addEventListener('pointerup', () => {
-  if (!A.drag) return;
-  const r = A.drag; A.drag = null;
-  const z = { id: 'z' + Date.now().toString(36), kind: A.drawKind, x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) };
-  if (z.x1 - z.x0 > 0.02 && z.y1 - z.y0 > 0.02) addZone(z);
-});
+canvas.addEventListener('pointermove', e => { if (setup.isOpen) setup.pointerMove(toNorm(e, true)); });
+canvas.addEventListener('pointerup', () => { if (setup.isOpen) setup.pointerUp(); });
 
 let lastStatusKey = '';
 function setStatus(st) {
@@ -814,7 +765,8 @@ function ui() {
   $('#chipSound').hidden = !A.sound?.on;
   const n = A.host?.count || 0;
   $('#chipFamily').hidden = !n; $('#chipFamily').textContent = `${n} family ${n === 1 ? 'phone' : 'phones'}`;
-  if (A.tab === 'live' && $('#pane-setup').hidden) renderLive();
+  if (A.tab === 'live' && !setup.isOpen) renderLive();
+  setup.tick(performance.now());
   if (A.recorder.version !== A.evVersion) {
     A.evVersion = A.recorder.version; renderEventsCount();
     if (A.tab === 'events') renderEvents();
@@ -827,10 +779,8 @@ function updateHint() {
   const h = $('#hint');
   let text = '';
   if (A.mode === 'live') {
-    if (!$('#pane-setup').hidden) {
-      if (A.setupStep === 1) text = A.drawKind ? `Drag a box over the ${HAZARDS[A.drawKind].label.toLowerCase()}` : 'Pick a hazard type, then drag on the view';
-      else if (A.setupStep === 2 && !(A.floor.mode === 'sheet' && !A.calib.length)) text = `Tap corner ${Math.min(4, A.calib.length + 1)} of the A4 sheet`;
-    } else if (A.snap && A.snap.people && !A.snap.child) text = 'Tap your child on the view to mark them';
+    if (setup.isOpen) text = setup.hint();
+    else if (A.snap && A.snap.people && !A.snap.child) text = 'Tap your child on the view to mark them';
   }
   h.hidden = !text;
   if (text && h.textContent !== text) h.textContent = text;
@@ -890,7 +840,9 @@ function renderLive() {
 // ---------------------------------------------------------------- leaving
 function leaveMonitor() {
   A.running = false; cancelAnimationFrame(A.raf);
+  setup.close();
   stopCamera();
+  A.sensors?.stop();
   A.sound?.stop();
   A.host?.stop(); A.host = null;
   try { A.wake?.release(); } catch {}
