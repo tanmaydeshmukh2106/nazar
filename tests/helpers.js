@@ -1,4 +1,5 @@
 // Shared test fixtures: the demo room camera, hazard boxes built from floor geometry, and synthetic tracks.
+import assert from 'node:assert/strict';
 import { Floor, projector } from '../src/floor.js';
 
 export const CAM = { heightM: 2.2, tiltDeg: 32, hfovDeg: 95 };
@@ -30,4 +31,8 @@ export function track(id, role, x, z, vx = 0, vz = 0) {
   };
 }
 
-export const close = (a, b, tol) => Math.abs(a - b) <= tol;
+// Asserts that a is within tol of b (and returns true, so `assert.ok(close(...))` also works).
+export const close = (a, b, tol, msg) => {
+  assert.ok(Math.abs(a - b) <= tol, msg || `${a} is not within ${tol} of ${b}`);
+  return true;
+};
