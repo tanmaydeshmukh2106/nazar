@@ -1,19 +1,43 @@
 // Perception: people and 33-point body pose (MediaPipe Pose Landmarker), objects for the room scan
 // (EfficientDet-Lite0). GPU first, CPU fallback. Everything runs on the device.
 
-const BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
-const POSE = {
-  lite: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',
-  full: 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task',
+export const VISION_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
+const M = 'https://storage.googleapis.com/mediapipe-models';
+export const MODELS = {
+  poseLite: `${M}/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
+  poseFull: `${M}/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task`,
+  detector: `${M}/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite`,
+  embedder: `${M}/image_embedder/mobilenet_v3_small/float32/1/mobilenet_v3_small.tflite`,
+  magicTouch: `${M}/interactive_segmenter/magic_touch/float32/1/magic_touch.tflite`,
 };
-const DETECTOR = 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite';
+const POSE = { lite: MODELS.poseLite, full: MODELS.poseFull };
+
+// The library and its WebAssembly files load once and are shared by every model on the page.
+let files = null;
+export function visionFiles() {
+  if (!files) {
+    files = (async () => {
+      const lib = await import(`${VISION_BASE}/vision_bundle.mjs`);
+      const fs = await lib.FilesetResolver.forVisionTasks(`${VISION_BASE}/wasm`);
+      return { lib, fs };
+    })();
+    files.catch(() => { files = null; });
+  }
+  return files;
+}
+
+// Creates a task on the GPU when it can, else on the CPU. Returns { task, delegate }.
+export async function createTask(Task, fs, baseOptions, options) {
+  try { return { task: await Task.createFromOptions(fs, { baseOptions: { ...baseOptions, delegate: 'GPU' }, ...options }), delegate: 'GPU' }; }
+  catch { return { task: await Task.createFromOptions(fs, { baseOptions: { ...baseOptions, delegate: 'CPU' }, ...options }), delegate: 'CPU' }; }
+}
 
 export class Vision {
   constructor() { this.lib = null; this.fs = null; this.pose = null; this.kind = ''; this.delegate = ''; this.det = null; this.detDelegate = ''; this.lastTs = 0; this.ms = 0; this.samples = 0; }
 
   async init(kind) {
-    this.lib = await import(`${BASE}/vision_bundle.mjs`);
-    this.fs = await this.lib.FilesetResolver.forVisionTasks(`${BASE}/wasm`);
+    const { lib, fs } = await visionFiles();
+    this.lib = lib; this.fs = fs;
     await this.setModel(kind);
   }
 
@@ -46,7 +70,7 @@ export class Vision {
     if (this.det) return;
     const { ObjectDetector } = this.lib;
     const make = delegate => ObjectDetector.createFromOptions(this.fs, {
-      baseOptions: { modelAssetPath: DETECTOR, delegate }, runningMode: 'VIDEO', maxResults: 10, scoreThreshold: 0.3,
+      baseOptions: { modelAssetPath: MODELS.detector, delegate }, runningMode: 'VIDEO', maxResults: 10, scoreThreshold: 0.3,
     });
     try { this.det = await make('GPU'); this.detDelegate = 'GPU'; } catch { this.det = await make('CPU'); this.detDelegate = 'CPU'; }
   }

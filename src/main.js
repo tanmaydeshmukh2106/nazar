@@ -45,20 +45,25 @@ const clockNow = () => (A.mode === 'sim' ? A.clock : performance.now());
 const childName = () => A.engine?.profile.name || settings.name || 'Your child';
 
 // ---------------------------------------------------------------- routing
-function show(id) { for (const s of ['landing', 'monitor', 'family']) $('#' + s).hidden = s !== id; }
+function show(id) { for (const s of ['landing', 'monitor', 'family', 'lab']) $('#' + s).hidden = s !== id; }
 function parseHash() {
   const [path, q] = location.hash.replace(/^#/, '').split('?');
   return { path: path || '/', q: new URLSearchParams(q || '') };
 }
 function route() {
   const { path, q } = parseHash();
-  A.session++;
-  leaveMonitor(); leaveFamily();
+  const session = ++A.session;
+  leaveMonitor(); leaveFamily(); lab?.unmountLab();
   if (path === '/sim') { show('monitor'); startSim(); }
+  else if (path === '/lab') {
+    show('lab');
+    import('./ui/lab.js').then(m => { lab = m; if (session === A.session) m.mountLab($('#lab')); });
+  }
   else if (path === '/guard') { show('monitor'); startGuard(); }
   else if (path === '/family') { show('family'); openFamily(q.get('code') || ''); }
   else { show('landing'); document.title = 'Nazar: a guardian for the seconds no one is watching'; window.scrollTo(0, 0); }
 }
+let lab = null;
 window.addEventListener('hashchange', route);
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { voice.unlock(); location.hash = b.dataset.go; }));
 $('#monBack').onclick = () => { location.hash = '#/'; };
