@@ -5,6 +5,6 @@
   "description": "A spare Android phone that steps in before a toddler reaches danger.",
   "type": "module",
   "scripts": {
-    "test": "node --test tests/"
+    "test": "node --test \"tests/*.test.js\""
   }
 }
