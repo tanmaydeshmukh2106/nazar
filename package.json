@@ -1,0 +1,10 @@
+{
+  "name": "nazar",
+  "version": "0.2.0",
+  "private": true,
+  "description": "A spare Android phone that steps in before a toddler reaches danger.",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/"
+  }
+}
