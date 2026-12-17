@@ -1,0 +1,52 @@
+name: Site
+
+# The live site is built from main. The next version, from round2, is published beside it at /preview/
+# so it can be tried on phones over HTTPS (needed for the camera, microphone and motion sensors).
+
+on:
+  push:
+    branches: [main, round2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: live
+      - uses: actions/checkout@v4
+        with:
+          ref: round2
+          path: next
+      - name: Assemble the live site and the preview
+        run: |
+          mkdir -p out/preview
+          for pair in "live:out" "next:out/preview"; do
+            src="${pair%%:*}"; dst="${pair#*:}"
+            rsync -a --exclude .git --exclude .github --exclude tests --exclude package.json "$src/" "$dst/"
+          done
+          touch out/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
