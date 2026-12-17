@@ -13,6 +13,9 @@ import { Sim } from './sim.js';
 import * as D from './draw.js';
 import { Sensors } from './sensors.js';
 import { Setup } from './ui/setup.js';
+import { thingOf } from './ui/teach.js';
+import { DoorWatch } from './perception/doors.js';
+import { overlaps } from './hazardstate.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -137,7 +140,10 @@ function process(now) {
   const people = [];
   for (const lm of lists) { const p = toPerson(lm); if (p) people.push(p); }
   A.tracker.update(people, now, A.floor, A.aspect);
-  if (A.mode === 'live' && setup.isOpen) setup.onPose(lists, now);
+  if (A.mode === 'live') {
+    if (setup.isOpen) setup.onPose(lists, now);
+    A.doors?.update(now, A.video, A.zones, A.tracker.tracks, A.engine);
+  }
   const t2 = performance.now();
   // Guarding starts when setup is done: while it is open the engine sees an empty room and cannot alert.
   const snap = A.engine.step(now, A.mode === 'live' && setup.isOpen ? [] : A.tracker.tracks);
@@ -400,6 +406,7 @@ async function startGuard() {
   }
   if (my !== A.session) { stopCamera(); return; }
   $('#gate').hidden = true;
+  if (!A.doors) { A.doors = new DoorWatch(camNow); A.doors.keep(A.zones); }
   run(); keepAwake(); buildSettings();
   if (!A.sensors) A.sensors = new Sensors();
   A.sensors.start().catch(() => {});
@@ -424,6 +431,8 @@ async function startCamera(deviceId) {
   A.videoReady = true;
   try { A.cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch { A.cams = []; }
 }
+// The camera in use: its device id when the browser reports one, else the one chosen in settings.
+function camNow() { return A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || settings.cameraId || ''; }
 function stopCamera() {
   A.videoReady = false;
   try { A.stream?.getTracks().forEach(t => t.stop()); } catch {}
@@ -487,7 +496,11 @@ const setup = new Setup({
   zones: () => A.zones,
   addZone, removeZone,
   cams: () => A.cams,
-  camId: () => A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || settings.cameraId,
+  camId: camNow,
+  doors: () => A.doors,
+  // Whether anyone in view overlaps a box (0 to 1 coordinates).
+  blocked: box => A.tracker.tracks.some(t => t.visible && t.person?.box && overlaps(t.person.box, box)),
+  toast: (title, body) => toast(title, body),
   switchCamera,
   video: () => A.video,
   cameraOk: () => A.videoReady,
@@ -527,7 +540,7 @@ async function switchCamera(id) {
 }
 
 function addZone(z) { A.zones.push(z); persistZones(); toast('Danger marked', labelOf(z)); }
-function removeZone(id) { A.zones = A.zones.filter(z => z.id !== id); persistZones(); }
+function removeZone(id) { A.zones = A.zones.filter(z => z.id !== id); A.doors?.forget(id); persistZones(); }
 function persistZones() { settings.zones = A.zones.map(z => ({ ...z })); save(); A.engine.setZones(A.zones); }
 
 // ---------------------------------------------------------------- child and voice controls (setup and settings)
@@ -705,7 +718,8 @@ function draw() {
   else if (A.videoReady && !settings.privacy) ctx.drawImage(setup.frozen || A.video, vp.x, vp.y, vp.w, vp.h);
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
   const inSetup = A.mode === 'live' && setup.isOpen;
-  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id));
+  const doorOf = A.mode === 'live' && A.doors ? z => A.doors.stateOf(z.id, performance.now()) : null;
+  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: doorOf });
   if (inSetup) setup.draw(ctx, vp);
   else {
     if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
@@ -746,14 +760,21 @@ function flash(level, title, sub) {
   clearTimeout(A.flashT);
   A.flashT = setTimeout(() => el.classList.remove('show'), 2600);
 }
-function toast(title, body = '', level = '') {
+// A short message over the view. With `action` ({ label, on }) it carries one button and stays longer.
+function toast(title, body = '', level = '', action = null) {
   if ($('#monitor').hidden) return;
   const box = $('#toasts'), el = document.createElement('div');
   el.className = 'toast' + (level ? ' l-' + level : '');
   el.innerHTML = `<b>${esc(title)}</b>${body ? esc(body) : ''}`;
+  if (action) {
+    const b = document.createElement('button');
+    b.className = 'btn sm'; b.textContent = action.label;
+    b.onclick = () => { el.remove(); action.on(); };
+    el.appendChild(b);
+  }
   box.prepend(el);
   while (box.children.length > 3) box.lastChild.remove();
-  setTimeout(() => el.remove(), 4500);
+  setTimeout(() => el.remove(), action ? 20000 : 4500);
 }
 function gate(title, text, buttons = [], busy = false) {
   $('#gate').hidden = false;
@@ -777,12 +798,21 @@ function ui() {
   $('#chipFamily').hidden = !n; $('#chipFamily').textContent = `${n} family ${n === 1 ? 'phone' : 'phones'}`;
   if (A.tab === 'live' && !setup.isOpen) renderLive();
   setup.tick(performance.now());
+  if (A.mode === 'live' && !setup.isOpen) doorPrompt();
   if (A.recorder.version !== A.evVersion) {
     A.evVersion = A.recorder.version; renderEventsCount();
     if (A.tab === 'events') renderEvents();
     if (A.tab === 'insights') renderInsights();
   }
   updateHint();
+}
+
+// A taught door Nazar cannot read (another camera, or unknown for 10 minutes): ask, at most once a day, to see it again.
+function doorPrompt() {
+  const p = A.doors?.promptDue(performance.now(), A.zones);
+  if (!p) return;
+  toast(p.why === 'camera' ? 'The camera changed' : 'The light has changed', `Show me the ${thingOf(p.z)} again?`, '',
+    { label: 'Show me', on: () => { setup.open(2, { only: true }); setup.teach.start(p.z); } });
 }
 
 function updateHint() {
@@ -821,6 +851,9 @@ function renderLive() {
       if (s.eta === 0) parts.push('within reach now');
       else if (isFinite(s.eta)) parts.push(`could reach it in ${s.eta.toFixed(1)} s`);
       facts = `${parts.join(', ')}. ${s.supervised ? (s.supReason === 'reach' ? 'An adult is within reach.' : 'An adult can get there first.') : 'No adult can step in.'}`;
+      const door = A.mode === 'live' ? A.doors?.stateOf(top.z.id, now) : null;
+      if (door === 'closed') facts += ` The ${thingOf(top.z)} is closed, so it counts for a tenth.`;
+      else if (door === 'unknown') facts += ` Nazar cannot tell if the ${thingOf(top.z)} is open, so it counts it as open.`;
     }
     const left = CFG.voiceBudget.max - s.voiceTimes.filter(t => now - t < CFG.voiceBudget.windowMs).length;
     body = `<div class="nm" style="font-weight:700">${esc(labelOf(top.z))}</div>
@@ -853,6 +886,7 @@ function leaveMonitor() {
   setup.close();
   stopCamera();
   A.sensors?.stop();
+  A.doors?.stop();
   A.sound?.stop();
   A.host?.stop(); A.host = null;
   try { A.wake?.release(); } catch {}

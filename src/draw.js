@@ -53,6 +53,9 @@ export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
     ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); ctx.stroke(); ctx.lineCap = 'butt';
     const label = z.label || HAZARDS[z.kind]?.label || 'Zone';
     let text = label;
+    // A taught door's state: open, closed, or not sure (counted as open).
+    const note = opts.note?.(z);
+    if (note) text += `, ${note === 'unknown' ? 'not sure' : note}`;
     if (st && state !== 'watch' && isFinite(st.eta) && st.eta > 0) text += `  ${st.eta.toFixed(1)} s`;
     chip(ctx, x, Math.max(vp.y + 22, y - 4), text, `rgba(${rgb},0.95)`, COLORS.ink, opts.small ? 11 : 12);
   }

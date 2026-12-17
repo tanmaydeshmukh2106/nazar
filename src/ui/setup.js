@@ -6,6 +6,7 @@ import { HAZARDS, COCO_HAZARD } from '../config.js';
 import { labelOf } from '../engine.js';
 import { LightMeter, lightVerdict } from '../perception/light.js';
 import { MeasureStep } from './measure.js';
+import { TeachDoor, teachable } from './teach.js';
 import * as D from '../draw.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,14 +39,19 @@ export class Setup {
     this.lastTick = 0;
     this.famSeen = -1;
     this.ms = new MeasureStep(this);
+    this.teach = new TeachDoor(this);
     this.reset();
   }
 
-  reset() { this.drawKind = null; this.drag = null; this.proposals = []; this.scanMsg = ''; this.bigCode = false; }
+  reset() { this.drawKind = null; this.drag = null; this.proposals = []; this.scanMsg = ''; this.bigCode = false; this.teach.stop(true); }
   get id() { return STEPS[this.step].id; }
   // The frozen camera frame the Measure step shows its result on, if any.
   get frozen() { return this.isOpen && this.id === 'measure' ? this.ms.frozen : null; }
-  title() { return this.id === 'measure' ? this.ms.title() : STEPS[this.step].say; }
+  title() {
+    if (this.id === 'measure') return this.ms.title();
+    if (this.id === 'hazards' && this.teach.active) return this.teach.title();
+    return STEPS[this.step].say;
+  }
 
   // Opens at a step, or where the parent left off. `only` edits one step and then returns to guarding.
   open(step, { only = false } = {}) {
@@ -112,7 +118,10 @@ export class Setup {
     const id = STEPS[this.step].id, H = this.h;
     if (id === 'place') return { main: this.only ? 'Done' : 'It’s in place', alt: this.backCams().length > 1 ? 'Wider view' : '', onMain: () => this.next(), onAlt: () => this.widerView() };
     if (id === 'measure') return this.ms.foot();
-    if (id === 'hazards') return { main: 'Done', disabled: !H.zones().length, alt: 'Scan the room', onMain: () => this.next(), onAlt: () => this.scanRoom() };
+    if (id === 'hazards') {
+      if (this.teach.active) return this.teach.foot();
+      return { main: 'Done', disabled: !H.zones().length, alt: 'Scan the room', onMain: () => this.next(), onAlt: () => this.scanRoom() };
+    }
     if (id === 'child') return { main: this.only ? 'Done' : 'Next', onMain: () => this.next() };
     if (id === 'family') return { main: this.only ? 'Done' : 'Next', alt: this.bigCode ? 'Show the QR code' : 'Show the code', onMain: () => this.next(), onAlt: () => { this.bigCode = !this.bigCode; this.render(); } };
     return { main: 'Start guarding', alt: 'Test the voice', onMain: () => this.finish(), onAlt: () => H.testVoice() };
@@ -127,11 +136,17 @@ export class Setup {
     }
     if (id === 'measure') return this.ms.body();
     if (id === 'hazards') {
-      const zones = H.zones();
+      if (this.teach.active) return this.teach.body();
+      const zones = H.zones(), doors = H.doors();
+      const item = z => {
+        const can = teachable(z), taught = can && doors?.taught(z.id);
+        return `<li><span>${esc(labelOf(z))}${taught ? ' <span class="muted sm">knows open and closed</span>' : ''}</span>
+          <span class="zbtns">${can ? `<button data-teach="${esc(z.id)}">${taught ? 'Teach again' : 'Teach open and closed'}</button>` : ''}<button data-del="${esc(z.id)}">Remove</button></span></li>`;
+      };
       return `<div class="kinds">${Object.entries(HAZARDS).map(([k, h]) => `<button class="kind ${this.drawKind === k ? 'on' : ''}" data-k="${k}" aria-pressed="${this.drawKind === k}">${esc(h.label)}</button>`).join('')}</div>
         ${this.scanMsg ? `<p class="sm t2">${esc(this.scanMsg)}</p>` : ''}
         ${this.proposals.length ? `<ul class="zlist">${this.proposals.map((p, i) => `<li><span>${i + 1}. ${esc(HAZARDS[p.kind].label)} <span class="muted sm">(${esc(p.label)}, ${Math.round(p.score * 100)} %)</span></span><button data-add="${i}">Add</button></li>`).join('')}</ul>` : ''}
-        <ul class="zlist">${zones.map(z => `<li><span>${esc(labelOf(z))}</span><button data-del="${esc(z.id)}">Remove</button></li>`).join('') || '<li class="muted">No dangers marked yet.</li>'}</ul>`;
+        <ul class="zlist">${zones.map(item).join('') || '<li class="muted">No dangers marked yet.</li>'}</ul>`;
     }
     if (id === 'child') return '<div class="set-group" id="suChild"></div>';
     if (id === 'family') {
@@ -155,13 +170,15 @@ export class Setup {
     if (q('#suCam')) q('#suCam').onchange = e => H.switchCamera(e.target.value).then(() => this.render());
     el.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { this.drawKind = this.drawKind === b.dataset.k ? null : b.dataset.k; this.render(); }; });
     el.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => { H.removeZone(b.dataset.del); this.render(); }; });
+    el.querySelectorAll('[data-teach]').forEach(b => { b.onclick = () => { const z = H.zones().find(z => z.id === b.dataset.teach); if (z) this.teach.start(z); }; });
     el.querySelectorAll('[data-add]').forEach(b => {
       b.onclick = () => {
         const p = this.proposals[+b.dataset.add];
         if (!p) return;
-        H.addZone({ id: 'z' + Date.now().toString(36), kind: p.kind, x0: p.box.x0, y0: p.box.y0, x1: p.box.x1, y1: Math.min(1, p.box.y1 + 0.02) });
+        const z = { id: 'z' + Date.now().toString(36), kind: p.kind, x0: p.box.x0, y0: p.box.y0, x1: p.box.x1, y1: Math.min(1, p.box.y1 + 0.02) };
+        H.addZone(z);
         this.proposals.splice(+b.dataset.add, 1);
-        this.render();
+        if (teachable(z)) this.teach.start(z); else this.render();
       };
     });
     if (id === 'measure') this.ms.wire(el);
@@ -273,7 +290,7 @@ export class Setup {
   // Returns 'capture' when the view should keep the pointer (dragging), true when the tap was used.
   pointerDown(p) {
     const id = STEPS[this.step].id;
-    if (id === 'hazards' && this.drawKind) { this.drag = { x0: p.u, y0: p.v, x1: p.u, y1: p.v }; return 'capture'; }
+    if (id === 'hazards' && this.drawKind && !this.teach.active) { this.drag = { x0: p.u, y0: p.v, x1: p.u, y1: p.v }; return 'capture'; }
     if (id === 'measure') return this.ms.pointerDown(p);
     return false;
   }
@@ -287,13 +304,17 @@ export class Setup {
     if (!this.drag) return;
     const r = this.drag; this.drag = null;
     const z = { id: 'z' + Date.now().toString(36), kind: this.drawKind, x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) };
-    if (z.x1 - z.x0 > 0.02 && z.y1 - z.y0 > 0.02) { this.h.addZone(z); this.drawKind = null; this.render(); }
+    if (z.x1 - z.x0 > 0.02 && z.y1 - z.y0 > 0.02) {
+      this.h.addZone(z); this.drawKind = null;
+      if (teachable(z)) this.teach.start(z); else this.render();
+    }
   }
 
   draw(ctx, vp) {
     const id = STEPS[this.step].id;
     if (id === 'measure') this.ms.draw(ctx, vp);
     if (id === 'hazards') {
+      if (this.teach.active) { this.teach.draw(ctx, vp); return; }
       if (this.proposals.length) D.drawProposals(ctx, vp, this.proposals);
       if (this.drag) D.drawDrag(ctx, vp, this.drag, this.drawKind);
     }
@@ -301,7 +322,10 @@ export class Setup {
 
   hint() {
     const id = STEPS[this.step].id;
-    if (id === 'hazards') return this.drawKind ? `Drag a box over the ${HAZARDS[this.drawKind].label.toLowerCase()}` : 'Choose what the danger is, then drag over it';
+    if (id === 'hazards') {
+      if (this.teach.active) return this.teach.hint();
+      return this.drawKind ? `Drag a box over the ${HAZARDS[this.drawKind].label.toLowerCase()}` : 'Choose what the danger is, then drag over it';
+    }
     if (id === 'measure') return this.ms.hint();
     return '';
   }

@@ -159,6 +159,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 .toast.l-notice::before { background: var(--notice); border-radius: 0; clip-path: polygon(50% 4%, 98% 94%, 2% 94%); }
 .toast.l-voice::before { background: var(--voice); border-radius: 0; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
 .toast.l-escalate::before, .toast.l-sos::before { background: var(--escalate); border-radius: 0; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+.toast .btn { grid-column: 2; justify-self: start; margin-top: var(--s2); pointer-events: auto; }
 @keyframes tin { from { opacity: 0; transform: translateY(6px); } }
 
 /* ---------------------------------------------------------------- landing (restyled; rewritten in the UI pass) */
@@ -399,6 +400,8 @@ a { color: var(--text); text-underline-offset: 3px; }
 .zlist { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-direction: column; gap: 6px; }
 .zlist li { display: flex; align-items: center; justify-content: space-between; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 6px 10px; font-size: 14px; }
 .zlist button { border: 0; background: transparent; color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: underline; min-height: 32px; }
+.zlist li > span:first-child { min-width: 0; }
+.zlist .zbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 var(--s3); }
 .note { border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 10px var(--s3); font-size: 14px; color: var(--text-2); }
 .note.ok { border-left: 3px solid var(--calm); } .note.bad { border-left: 3px solid var(--escalate); }
 
