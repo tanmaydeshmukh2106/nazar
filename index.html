@@ -86,7 +86,7 @@
       <div class="view-wrap" id="viewWrap">
         <canvas id="view"></canvas>
         <video id="video" playsinline muted></video>
-        <div class="flash" id="flash"><div class="flash-text"><b id="flashTitle"></b><span id="flashSub"></span></div></div>
+        <div class="flash" id="flash" role="alert"><div class="flash-text"><b id="flashTitle"></b><span id="flashSub"></span></div></div>
         <div class="hint" id="hint" hidden></div>
         <div class="toasts" id="toasts" aria-live="polite"></div>
         <div class="viewing" id="viewing" role="status" hidden></div>
@@ -209,7 +209,7 @@
     <p class="fv-msg" id="fvMsg">Connecting to the room</p>
     <div class="fv-bar"><button class="btn" id="fvMore">+60 s</button><button class="btn primary" id="fvClose">Close</button></div>
   </div>
-  <div class="fam-alert" id="famAlert" hidden>
+  <div class="fam-alert" id="famAlert" role="alert" hidden>
     <div class="fa-card">
       <div class="fa-band"><span id="faWord"></span><span class="mono" id="faAgo"></span></div>
       <b id="faTitle"></b>
