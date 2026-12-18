@@ -48,8 +48,8 @@ export class FamilyPhone {
   leave() {
     this.fc?.close(); this.fc = null;
     const f = this.f;
-    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); clearInterval(f.ringT); clearTimeout(f.doneT); clearTimeout(f.viewWait); clearInterval(f.viewT); }
-    $('#famViewer').hidden = true; $('#fvVideo').srcObject = null; this.seeMsg('');
+    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); clearInterval(f.ringT); clearTimeout(f.doneT); }
+    this.closeView(false); this.seeMsg('');
     this.f = null;
     $('#famAlert').hidden = true;
   }
@@ -301,7 +301,7 @@ export class FamilyPhone {
       $('#fvLeft').textContent = `${x.t >= 0 ? '+' : '-'}${Math.abs(x.t / 1000).toFixed(1)} s`;
       k = (k + 1) % fr.length;
     };
-    show(); f.recT = setInterval(show, 500);
+    clearInterval(f.recT); show(); f.recT = setInterval(show, 500);
   }
   recNone(m) {
     const f = this.f, r = f?.recv;
