@@ -1,0 +1,66 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HEARTBEAT, pairLink, parsePair, recipients, guardianState, guardianLine, phoneLine } from '../src/pairing.js';
+import { newKey } from '../src/relay.js';
+
+test('the QR link carries the code and the relay key, and reads back', () => {
+  const key = newKey(), link = pairLink('https://example.org/nazar/', 'abc234', key);
+  assert.equal(link, `https://example.org/nazar/#/family/abc234~${key}`);
+  assert.deepEqual(parsePair(link), { code: 'abc234', key });
+  assert.deepEqual(parsePair(`#/family/ABC234~${key}`), { code: 'abc234', key });
+  assert.deepEqual(parsePair('#/family/abc234'), { code: 'abc234', key: '' });
+});
+
+test('older links and typed codes still work; anything else is refused', () => {
+  assert.deepEqual(parsePair('https://example.org/#/family?code=xyz789'), { code: 'xyz789', key: '' });
+  assert.deepEqual(parsePair('#/family?name=Mum&code=xyz789'), { code: 'xyz789', key: '' });
+  assert.deepEqual(parsePair(' Qm7k2p '), { code: 'qm7k2p', key: '' });
+  assert.equal(parsePair('#/family/abc23'), null, 'five characters');
+  assert.deepEqual(parsePair('#/family/abc234~short'), { code: 'abc234', key: '' }, 'a cut-off key is dropped');
+  assert.equal(parsePair('#/family/abc2345'), null, 'seven characters');
+  assert.equal(parsePair('#/guard'), null);
+  assert.equal(parsePair(''), null);
+});
+
+test('notices go to phones at home; voice, escalate and SOS go to everyone', () => {
+  const mum = { name: 'Mum', presence: 'home' }, papa = { name: 'Papa', presence: 'away' }, dadi = { name: 'Dadi' };
+  const all = [mum, papa, dadi];
+  assert.deepEqual(recipients('notice', all), [mum, dadi], 'unknown presence counts as at home');
+  assert.deepEqual(recipients('info', all), [mum, dadi]);
+  for (const level of ['voice', 'escalate', 'sos', 'ack', 'clear', 'test']) assert.deepEqual(recipients(level, all), all, level);
+  assert.deepEqual(recipients('notice', [papa]), [papa], 'nobody at home: everyone gets it');
+  assert.deepEqual(recipients('notice', []), []);
+});
+
+test('the guardian lists each phone with where it is and how the test went', () => {
+  assert.deepEqual(phoneLine({ name: 'Mum', presence: 'home', rtt: null, testAt: null }, 0), { title: 'Mum is connected', detail: 'At home.', ok: true });
+  assert.equal(phoneLine({ name: 'Papa', presence: 'away', rtt: null, testAt: 1000 }, 3000).detail, 'Away. Test sent.');
+  assert.equal(phoneLine({ name: 'Papa', presence: 'away', rtt: 132, testAt: 1000 }, 3000).detail, 'Away. Test answered in 132 ms.');
+  const lost = phoneLine({ name: 'Dadi', rtt: null, testAt: 1000 }, 7000);
+  assert.deepEqual([lost.title, lost.detail, lost.ok], ['Dadi did not answer the test', 'At home. Nazar may be closed or asleep on that phone.', false]);
+});
+
+test('the guardian is OK, then late, then offline as heartbeats stop', () => {
+  assert.equal(guardianState(null, 1000).state, 'waiting');
+  assert.deepEqual(guardianState(0, 4000), { state: 'ok', agoS: 4 });
+  assert.equal(guardianState(0, HEARTBEAT.lateMs - 1).state, 'ok');
+  assert.equal(guardianState(0, HEARTBEAT.lateMs).state, 'late');
+  assert.equal(guardianState(0, HEARTBEAT.offlineMs).state, 'offline');
+  assert.equal(guardianState(5000, 1000).agoS, 0, 'clock skew never goes negative');
+});
+
+test('the family status line says how the guardian is', () => {
+  const ok = guardianLine({ health: 'ok', battery: 0.82, charging: true }, { state: 'ok', agoS: 4 });
+  assert.deepEqual(ok, { level: 'calm', text: 'Guardian OK, 4 s ago', detail: 'Battery 82%, charging.' });
+  const low = guardianLine({ health: 'ok', battery: 0.15, charging: false }, { state: 'ok', agoS: 2 });
+  assert.equal(low.level, 'notice');
+  assert.equal(low.detail, 'Battery 15%, not charging.');
+  assert.equal(guardianLine({ health: 'setup' }, { state: 'ok', agoS: 1 }).text, 'Guardian is being set up, 1 s ago');
+  const sim = guardianLine({ health: 'sim' }, { state: 'ok', agoS: 3 });
+  assert.deepEqual([sim.level, sim.text], ['calm', 'Simulation running, 3 s ago']);
+  const late = guardianLine({ health: 'ok' }, { state: 'late', agoS: 30 });
+  assert.deepEqual([late.level, late.text, late.detail], ['notice', 'No word from the guardian for 30 s', 'Checking the link.']);
+  const off = guardianLine({ health: 'ok' }, { state: 'offline', agoS: 41 });
+  assert.deepEqual([off.level, off.text], ['escalate', 'Guardian offline']);
+  assert.equal(guardianLine(null, { state: 'ok', agoS: 3 }).detail, '', 'no battery reading');
+});
