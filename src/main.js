@@ -37,6 +37,7 @@ import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
 // Install and offline
 import { setupInstall } from './ui/install.js';
+import { showSosHelp } from './ui/sos.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -1083,6 +1084,7 @@ const guardView = new GuardView({
     feed('ack', 'An adult in the room said they are here');
     sendFamily({ level: 'ack', title: `An adult is with ${childName()}`, body: 'Someone tapped “I’m here” on the guardian phone.' });
   },
+  onHelp: () => showSosHelp({ kind: 'fall', hazard: 'Possible fall', at: Date.now(), sentence: A.snap?.status?.detail || '', childName: childName() }),
   onCamera: () => guardView.show(false),
   onHealth: () => { guardView.menu(false); healthView.show(true); },
   onProjector: () => { guardView.menu(false); openProjector(); },

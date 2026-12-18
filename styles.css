@@ -632,6 +632,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 /* Who is viewing stays on top of the flood, in the flood's dark ink. */
 .gv.viewing .gv-top { position: relative; z-index: 1; }
 .gv.flooding { z-index: 80; }   /* an alert shows above Health and the projector view */
+.modal.sos-help { z-index: 85; }   /* first aid opens over an alert, on either phone */
 .gv.flooding.viewing .gv-label, .gv.flooding .gv-menu-btn { color: var(--ink-0); }
 .gv-flood .gv-shape { width: 64px; height: 64px; color: var(--ink-0); }
 .gv.lvl-sos .gv-flood .gv-shape { animation: gv-pulse 1.2s ease-in-out infinite; }

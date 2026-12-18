@@ -5,6 +5,7 @@ import { FamilyClient, cleanCode } from '../family.js';
 import { guardianState, guardianLine, alertUi, agoText, ringDue, VIEW_DENIED, homeLine } from '../pairing.js';
 import { FAMILY_JOINTS, FAMILY_BONES } from '../config.js';
 import * as D from '../draw.js';
+import { showSosHelp } from './sos.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,6 +20,7 @@ export class FamilyPhone {
     this.where = 'home';
     $('#famConnect').onclick = () => this.connect();
     $('#faGo').onclick = () => this.going();
+    $('#faHelp').onclick = () => this.help();
     $('#faDismiss').onclick = () => this.hide();
     $('#famNap').querySelectorAll('[data-v]').forEach(b => { b.onclick = () => this.fc?.send({ type: 'nap', on: b.dataset.v === 'on' }); });
     $('#famWatch').onclick = () => this.fc?.send({ type: 'watching', on: !this.watchingMe });
@@ -158,7 +160,7 @@ export class FamilyPhone {
     if (m.type === 'hello') {
       // Said on the first link of a visit, and again when the guardian switches between guarding and the simulation.
       if (!f.linked || m.mode !== f.mode) this.add({ level: 'info', title: m.mode === 'sim' ? 'Linked to the simulated home' : `Linked to ${m.child}’s guardian`, body: m.mode === 'sim' ? 'Alerts here come from the simulation.' : '', at: Date.now() });
-      f.linked = true; f.mode = m.mode; this.setLive(m.live); this.setRec(m.rec);
+      f.linked = true; f.mode = m.mode; f.child = m.child; this.setLive(m.live); this.setRec(m.rec);
       return;
     }
     if (m.type === 'test') {
@@ -212,6 +214,7 @@ export class FamilyPhone {
     still.hidden = !(act && ui?.takeover && fr);
     if (!still.hidden) paint(still, fr);   // at once: a phone in the background runs no animation frames
     $('#faGo').hidden = !act;
+    $('#faHelp').hidden = !(act && m.level === 'sos');
     $('#faSee').hidden = !act || !f?.live;
     $('#faDismiss').hidden = false;
     $('#faDismiss').textContent = act ? 'Dismiss' : 'OK';
@@ -222,6 +225,13 @@ export class FamilyPhone {
     $('#famAlert').hidden = true;
     const f = this.f;
     if (f) { f.active = null; clearInterval(f.ringT); clearTimeout(f.doneT); }
+  }
+
+  // First aid and a short report for the SOS on screen (T3.15). SOS comes from a fall, or a thud and stillness.
+  help() {
+    const m = this.f?.active;
+    if (!m) return;
+    showSosHelp({ kind: 'fall', hazard: 'Possible fall', at: m.at || m.rx, sentence: m.body, childName: this.f.child || '' });
   }
 
   going() {
@@ -237,7 +247,7 @@ export class FamilyPhone {
     el.className = 'fam-alert l-ack';
     $('#faWord').textContent = 'Going'; $('#faAgo').textContent = '';
     $('#faTitle').textContent = 'You’re going'; $('#faBody').textContent = 'The other phones were told.';
-    $('#faGo').hidden = true; $('#faDismiss').hidden = true; $('#faSee').hidden = true;
+    $('#faGo').hidden = true; $('#faDismiss').hidden = true; $('#faSee').hidden = true; $('#faHelp').hidden = true;
     f.doneT = setTimeout(() => this.hide(), 2500);
   }
 

@@ -16,7 +16,7 @@ const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
 const setHtml = (el, v) => { if (el._html !== v) { el._html = v; el.innerHTML = v; } };
 
 export class GuardView {
-  // h: { onHere(), onCamera(), onHealth(), onProjector(), onPause(), onSetup(), onStop() }
+  // h: { onHere(), onHelp(), onCamera(), onHealth(), onProjector(), onPause(), onSetup(), onStop() }
   constructor(h) {
     this.h = h; this.on = false; this.lastAlertAt = 0; this.hereAt = 0; this.key = '';
     const el = this.el = document.createElement('div');
@@ -24,13 +24,14 @@ export class GuardView {
     el.innerHTML = `<div class="gv-top"><span class="gv-label">Guarding</span><button class="icon-btn gv-menu-btn" aria-label="Menu" aria-haspopup="menu"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div>
       <div class="gv-mid" aria-live="polite"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-word"></div><p class="gv-line"></p></div>
       <ul class="gv-facts"></ul>
-      <div class="gv-flood" hidden role="alert"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-fword"></div><div class="gv-hz"></div><p class="gv-fline"></p><button class="btn gv-here">I’m here</button></div>
+      <div class="gv-flood" hidden role="alert"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-fword"></div><div class="gv-hz"></div><p class="gv-fline"></p><button class="btn gv-here">I’m here</button><button class="btn gv-help" hidden>Emergency help</button></div>
       <div class="gv-sheet" hidden role="menu"><button role="menuitem" data-a="camera">Show camera</button><button role="menuitem" data-a="health">Health</button><button role="menuitem" data-a="projector">Projector view</button><button role="menuitem" data-a="pause" hidden>Pause for 10 minutes</button><button role="menuitem" data-a="setup">Setup</button><button role="menuitem" data-a="stop">Stop guarding</button><button role="menuitem" data-a="close">Close</button></div>`;
     document.body.appendChild(el);
     const $ = s => el.querySelector(s);
     this.$ = $;
     $('.gv-menu-btn').onclick = e => { e.stopPropagation(); this.menu(true); };
     $('.gv-here').onclick = e => { e.stopPropagation(); this.hereAt = Date.now(); this.h.onHere(); this.flood(null); };
+    $('.gv-help').onclick = e => { e.stopPropagation(); this.h.onHelp?.(); };
     $('.gv-sheet').onclick = e => {
       const a = e.target.dataset?.a; if (!a) return;
       this.menu(false);
@@ -83,5 +84,6 @@ export class GuardView {
     setText(this.$('.gv-fword'), FLOOD[f.lvl]);
     setText(this.$('.gv-hz'), f.hazard || '');
     setText(this.$('.gv-fline'), f.line || '');
+    this.$('.gv-help').hidden = f.lvl !== 'sos';
   }
 }
