@@ -1528,7 +1528,7 @@ function leaveMonitor() {
   A.sensors?.stop();
   A.doors?.stop();
   A.sound?.stop();
-  A.relink = !!A.host;
+  A.relink = !!A.host && A.mode === 'sim';   // only a demo room relinks by itself; real guarding never hands its phones to it
   A.host?.stop(); A.host = null;
   try { A.wake?.release(); } catch {}
   A.wake = null;
