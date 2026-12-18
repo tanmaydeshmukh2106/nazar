@@ -382,6 +382,22 @@ a { color: var(--text); text-underline-offset: 3px; }
 .checks .shape { margin-top: 5px; }
 .checks b { display: block; font-weight: 600; font-size: 15px; }
 .checks li > div > span { display: block; color: var(--text-2); font-size: 14px; margin-top: 2px; }
+
+/* Self-test: a summary, then one row per check. A hollow ring is a check still to do; a dim dot is optional. */
+.selftest { display: flex; flex-direction: column; gap: var(--s4); }
+.selftest[hidden] { display: none; }
+.st-sum { display: flex; flex-direction: column; gap: 2px; padding: var(--s3) var(--s4); border-radius: var(--r-ctl); background: var(--surface-2); border-left: 4px solid var(--text-3); }
+.st-sum b { font-size: 17px; font-weight: 700; color: var(--text); }
+.st-sum span { color: var(--text-2); font-size: 14px; }
+.st-sum span:empty, .st-rows .st-d:empty { display: none; }
+.st-sum.l-calm { border-left-color: var(--calm); }
+.st-sum.l-notice { border-left-color: var(--notice); }
+.st-sum.l-escalate { border-left-color: var(--escalate); }
+.s-wait { background: transparent; box-shadow: inset 0 0 0 2px var(--text-3); }
+.s-off { opacity: .45; }
+.st-rows li.st-off b { font-weight: 500; color: var(--text-2); }
+.checks li > div > .st-fix { margin-top: 4px; font-weight: 600; color: var(--text); }
+.st-acts { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); }
 .stature { display: flex; flex-direction: column; gap: var(--s2); }
 .num-step { display: flex; align-items: center; gap: var(--s2); }
 .num-step .icon-btn { width: var(--tap); height: var(--tap); font-size: 22px; line-height: 1; }

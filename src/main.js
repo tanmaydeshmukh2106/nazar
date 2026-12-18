@@ -17,7 +17,8 @@ import { FamilyPhone } from './ui/familyphone.js';
 import { Sim } from './sim.js';
 import * as D from './draw.js';
 import { Sensors } from './sensors.js';
-import { Setup } from './ui/setup.js';
+import { Setup, STEPS as SETUP_STEPS } from './ui/setup.js';
+import { SelfTest } from './ui/selftest.js';
 import { ChildVoice } from './ui/child.js';
 import { thingOf } from './ui/teach.js';
 import { DoorWatch } from './perception/doors.js';
@@ -568,21 +569,13 @@ const setup = new Setup({
   toast: (title, body) => toast(title, body),
   switchCamera,
   video: () => A.video,
-  cameraOk: () => A.videoReady,
-  videoSize: () => `${A.video.videoWidth} x ${A.video.videoHeight}`,
   vision: () => A.vision,
   sensors: () => A.sensors,
-  stageName: () => STAGES[settings.stage] || settings.stage,
   childVoice: el => childSetup.mount(el, 'setup'),
   pairing: async (el, big) => { const code = await ensureHost(); if (el.isConnected) await renderPairBox(code, el, big); },
   family: () => ({ count: A.host?.count || 0, phones: A.host?.ready ? A.host.phones() : [], version: A.host?.version || 0 }),
   testFamily: () => { A.host?.test(); },
-  voiceState: () => {
-    if (settings.useClip && voice.has('stop')) return { ok: true, text: `Voice: your recording${voice.has('rhyme') ? ', with your rhyme' : ''}` };
-    if (settings.lang === 'hi' && !voice.hasHindi()) return { ok: false, text: 'Voice: no Hindi voice on this phone', detail: 'Record your own voice, or install Google’s Hindi voice in Android text-to-speech settings.' };
-    return { ok: true, text: `Voice: the phone’s ${settings.lang === 'hi' ? 'Hindi' : 'English'} voice` };
-  },
-  testVoice,
+  selfTest: el => selfTestUi.mount(el, { inSetup: true }),
   speak: text => { voice.unlock(); voice.speak(text, 'en'); },
   say: text => { if (settings.guide) { voice.unlock(); voice.speak(text, 'en'); } },
   setMinFps: fps => A.governor?.setMin(fps),
@@ -594,6 +587,45 @@ const setup = new Setup({
   },
   done: () => toast('Guarding', `Watching ${A.zones.length} ${A.zones.length === 1 ? 'danger' : 'dangers'}. Tap your child on screen to mark them.`),
 });
+
+// ---------------------------------------------------------------- self-test (setup's last step and Settings), see src/ui/selftest.js
+const selfTestUi = new SelfTest({
+  mode: () => A.mode,
+  snapshot: selfTestSnapshot,
+  playCall: testVoice,
+  testFamily: () => { A.host?.test(); },
+  canGo: () => A.mode === 'live',
+  go: (step, inSetup) => {
+    const i = SETUP_STEPS.findIndex(s => s.id === step);
+    if (i < 0) return;
+    if (inSetup) setup.go(i); else setup.open(i, { only: true });
+  },
+});
+
+// The guardian as it is now, in the plain terms src/selftest.js checks.
+function selfTestSnapshot(run) {
+  const sim = A.mode === 'sim', g = A.governor, tr = A.tracker, now = performance.now();
+  const vis = (tr?.tracks || []).filter(t => t.visible);
+  // Distances from the child in the demo room, and from the parent doing the test in a real room.
+  const who = sim ? vis.find(t => t.id === tr.childId) : vis.find(t => t.id !== tr.childId) || vis[0];
+  const dist = who?.floor ? A.zones.map(z => ({ label: labelOf(z), m: A.engine.distanceTo(z, who.floor) }))
+    .filter(d => d.m != null).sort((a, b) => a.m - b.m) : [];
+  const b = A.sensors?.battery?.known ? A.sensors.battery : g?.battery;
+  const clip = !sim && settings.useClip && voice.has('stop');
+  return {
+    sim,
+    camera: { running: !!A.videoReady, size: A.video ? `${A.video.videoWidth} x ${A.video.videoHeight}` : '', fps: g?.fps, tier: g?.tier },
+    person: { now: vis.length > 0 },
+    floor: { mode: A.floor?.mode, quality: settings.walk?.quality?.level, who: sim ? `${childName()} is` : 'You are', dist },
+    zones: A.zones.map(z => ({ label: labelOf(z), teachable: !!A.doors?.teachable(z), taught: !!A.doors?.taught(z.id), state: A.doors?.stateOf(z.id, now) })),
+    child: { name: childName(), stage: STAGES[A.engine?.profile.stage || settings.stage], ageMonths: sim ? null : settings.ageMonths },
+    voice: { ready: voice.ready, source: clip ? 'recording' : 'tts', lang: settings.lang,
+      call: spokenCall(sim ? { ...settings, name: 'Aaru', sayName: '' } : settings), noHindi: !sim && !clip && settings.lang === 'hi' && !voice.hasHindi() },
+    sound: { enabled: !!settings.sound, running: !!A.sound?.on, clap: !!A.sound?.heardSince(['Clapping', 'Hands'], run.startedAt) },
+    family: { phones: A.host?.ready ? A.host.phones() : [], simPhone: sim && !A.host?.count },
+    power: { known: typeof b?.level === 'number', level: b?.level, charging: !!b?.charging, awake: !!A.wake && !A.wake.released },
+  };
+}
 
 function camOptions() {
   const cur = A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || settings.cameraId;
@@ -621,7 +653,8 @@ function testVoice() {
 // ---------------------------------------------------------------- settings
 function buildSettings() {
   const el = $('#pane-settings'), isSim = A.mode === 'sim';
-  el.innerHTML = `<div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
+  el.innerHTML = `<div class="card"><div class="card-h"><h3>Self-test</h3></div><p class="muted sm">${isSim ? 'Checks each part once. The demo room answers for the camera, the microphone and the family phone.' : 'Checks the camera, floor, dangers, voice, microphone, family phones and power once.'}</p><div class="selftest" id="stSelf" hidden></div><button class="btn primary" id="stSelfRun">Run the self-test</button></div>
+  <div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
   ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler. The room has a balcony door, a stove and a water bucket, and its floor is measured with an A4 sheet.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
       <label class="toggle"><span>Sound cues<small>Running water, thuds, crying and smoke alarms. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
@@ -633,6 +666,11 @@ function buildSettings() {
     <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones, taught doors and your recorded voice stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
   childSettings.mount(el.querySelector('#stCv'), isSim ? 'sim' : 'settings');
   const on = (id, ev, fn) => { const x = el.querySelector('#' + id); if (x) x[ev] = fn; };
+  on('stSelfRun', 'onclick', e => {
+    const box = el.querySelector('#stSelf');
+    box.hidden = false; e.target.textContent = 'Run again';
+    selfTestUi.mount(box, { fresh: true });
+  });
   on('stRestart', 'onclick', () => route());
   on('stSound', 'onchange', e => { if (e.target.checked) startSound(); else stopSound(); });
   on('stPrivacy', 'onchange', e => { settings.privacy = e.target.checked; save(); });
@@ -827,6 +865,7 @@ function ui() {
   $('#chipFamily').hidden = !n; $('#chipFamily').textContent = `${n} family ${n === 1 ? 'phone' : 'phones'}`;
   if (A.tab === 'live' && !setup.isOpen) renderLive();
   setup.tick(performance.now());
+  selfTestUi.tick(performance.now());
   if (A.mode === 'live' && !setup.isOpen) doorPrompt();
   if (A.recorder.version !== A.evVersion) {
     A.evVersion = A.recorder.version; renderEventsCount();

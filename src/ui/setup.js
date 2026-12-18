@@ -2,7 +2,6 @@
 // One instruction and one main action per step, Back on every step after the first, and it resumes where the
 // parent left off. The camera view sits beside (or above) the steps; this module draws its own aids on it and
 // takes the taps meant for it. main.js passes a small host object with everything the steps need.
-import { labelOf } from '../engine.js';
 import { LightMeter, lightVerdict } from '../perception/light.js';
 import { MeasureStep } from './measure.js';
 import { HazardStep } from './hazards.js';
@@ -130,7 +129,7 @@ export class Setup {
     if (id === 'hazards') return this.teach.active ? this.teach.foot() : this.hz.foot();
     if (id === 'child') return { main: this.only ? 'Done' : 'Next', onMain: () => this.next() };
     if (id === 'family') return { main: this.only ? 'Done' : 'Next', alt: this.bigCode ? 'Show the QR code' : 'Show the code', onMain: () => this.next(), onAlt: () => { this.bigCode = !this.bigCode; this.render(); } };
-    return { main: 'Start guarding', alt: 'Test the voice', onMain: () => this.finish(), onAlt: () => H.testVoice() };
+    return { main: 'Start guarding', onMain: () => this.finish() };
   }
 
   body(id) {
@@ -148,7 +147,7 @@ export class Setup {
         <div class="row"><button class="btn sm" id="suFamTest" disabled>Send a test alert</button></div>
         <p class="sm muted">Family phones get alerts with the reason, and can answer “I’m going”. You can add phones later from the Live tab.</p>`;
     }
-    return `<ul class="checks" id="suTest"></ul>`;
+    return '<div class="selftest" id="suTest"></div>';
   }
 
   wire(id, f) {
@@ -171,6 +170,7 @@ export class Setup {
       H.pairing(box, big).catch(e => { if (box.isConnected) box.innerHTML = `<p class="note bad">Pairing is unavailable: ${esc(e.message || e.type || e)}. You can add family phones later from the Live tab.</p>`; });
       q('#suFamTest').onclick = () => H.testFamily();
     }
+    if (id === 'test') H.selfTest(q('#suTest'));
   }
 
   // Live parts of a step, called from the app's UI loop.
@@ -192,7 +192,7 @@ export class Setup {
         const b = el.querySelector('#suFamTest');
         if (b) b.disabled = !fam.count;
       }
-    } else if (id === 'test') { const ul = el.querySelector('#suTest'); if (ul) ul.innerHTML = this.testRows().join(''); }
+    }
   }
 
   placeChecks() {
@@ -213,19 +213,6 @@ export class Setup {
       out.push(row(v === 'ok' ? 'calm' : 'notice', { ok: 'Light is good', dim: 'A bit dark', dark: 'Too dark', covered: 'Camera covered' }[v],
         v === 'ok' ? '' : v === 'covered' ? 'Something is in front of the camera.' : 'Turn on a light. Nazar works in normal room light.'));
     }
-    return out;
-  }
-
-  testRows() {
-    const H = this.h, f = H.floor(), zones = H.zones(), fam = H.family(), v = H.voiceState();
-    const out = [];
-    out.push(row(H.cameraOk() ? 'calm' : 'notice', H.cameraOk() ? `Camera on, ${H.videoSize()}` : 'Camera not running'));
-    out.push(f.mode === 'walk' ? row('calm', 'Floor measured by walking') : f.mode === 'sheet' ? row('calm', 'Floor measured with an A4 sheet') : row('notice', 'Floor estimated', 'Measuring makes distances accurate. Go back to step 2 to measure.'));
-    out.push(zones.length ? row('calm', `${zones.length} ${zones.length === 1 ? 'danger' : 'dangers'} marked`, zones.map(z => labelOf(z)).join(', ')) : row('notice', 'No dangers marked'));
-    const age = H.settings.ageMonths;
-    out.push(row('calm', `${H.settings.name || 'Your child'}, ${H.stageName().toLowerCase()}${age != null ? `, ${age} months` : ''}`));
-    out.push(v.ok ? row('calm', v.text) : row('notice', v.text, v.detail));
-    out.push(fam.count ? row('calm', `${fam.count} family ${fam.count === 1 ? 'phone' : 'phones'} connected`) : row('notice', 'No family phone yet', 'Alerts will only sound in the room.'));
     return out;
   }
 
