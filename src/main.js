@@ -29,6 +29,8 @@ import { overlaps, DOOR } from './hazardstate.js';
 import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
 import { loadRoom3D } from './ui/room3d.js';
 import { GuardView } from './ui/guardview.js';
+import { HealthView } from './ui/healthview.js';
+import { perf, Bench, uptimeText } from './perf.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
@@ -62,6 +64,7 @@ const A = {
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
   tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
+  startedAt: 0, restarts: 0, bench: new Bench(),
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
 const canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -104,7 +107,9 @@ function initPipeline() {
   A.advisor = new Advisor({ events: () => A.recorder.events, stats: () => A.engine.stats, profile: () => A.engine.profile, zones: () => A.zones });
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
-    lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 } });
+    lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 },
+    startedAt: performance.now(), restarts: 0, bench: new Bench() });
+  perf.clear();
 }
 
 function setMode(mode) {
@@ -183,6 +188,7 @@ function process(now) {
   const ema = (a, b) => (a ? a * 0.85 + b * 0.15 : b);
   A.timings.pose = A.mode === 'sim' ? 0 : A.vision.ms;
   A.timings.track = ema(A.timings.track, t2 - t1);
+  perf.add('track', t2 - t1); perf.add('risk', t3 - t2);
   A.timings.risk = ema(A.timings.risk, t3 - t2);
   if (A.host?.count && now - A.lastFrameSend > 200) { A.lastFrameSend = now; A.host.send(frameMsg(snap)); }
   if (A.mode === 'live') { handCheck(now, snap); autoModel(); }
@@ -355,7 +361,7 @@ function speakAlert(zoneId) {
   const text = spokenCall(live ? settings : { ...settings, name: childName(), sayName: '' });
   const t0 = A.frameStart || performance.now(), at = performance.now();
   const r = voice.call({ text, lang: settings.lang, clips });
-  r.started.then(ts => { if (ts) A.latency = ts - t0 + (live ? A.timings.pose : 0); });
+  r.started.then(ts => { if (ts) { A.latency = ts - t0 + (live ? A.timings.pose : 0); perf.add('voice', A.latency); } });
   voice.vibrate([250, 120, 250]);
   if (!settings.rhyme) return;
   r.ended.then(() => sleep(Math.max(0, 2000 - (performance.now() - at)))).then(() => {
@@ -1056,10 +1062,74 @@ const guardView = new GuardView({
     sendFamily({ level: 'ack', title: `An adult is with ${childName()}`, body: 'Someone tapped “I’m here” on the guardian phone.' });
   },
   onCamera: () => guardView.show(false),
+  onHealth: () => { guardView.menu(false); healthView.show(true); },
   onSetup: () => { guardView.show(false); if (A.mode === 'live') setup.open(); },
   onStop: () => { guardView.show(false); location.hash = '#/'; },
 });
 $('#gvBtn').onclick = () => guardView.show(true);
+// The health screen (DESIGN 4.6): live timings, or a 10 s benchmark once one has run.
+const healthView = new HealthView({
+  onBench: () => { perf.clear(['voice']); A.bench.start(performance.now()); healthTick(true); },
+  onExport: exportReport,
+});
+$('#hvBtn').onclick = () => healthView.show(true);
+const TIER_TEXT = { hazard: 'near a hazard', present: 'people in view', idle: 'room empty' };
+const msText = x => (x == null ? '' : x < 10 ? `${x.toFixed(1)} ms` : `${Math.round(x)} ms`);
+function healthData() {
+  const now = performance.now(), g = A.governor, b = g?.battery, v = A.vision, sim = A.mode === 'sim';
+  const now0 = perf.summary(), res = A.bench.result, src = res || now0, voiceS = now0.voice;
+  const tiles = [
+    ['Frame rate', g?.fps ? `${Math.round(g.fps)} fps` : 'Starting', TIER_TEXT[g?.tier] || ''],
+    ['Seen to voice', voiceS ? msText(voiceS.median) : 'No voice yet', voiceS ? `Median of ${voiceS.count}, p95 ${msText(voiceS.p95)}` : 'Measured each time Nazar speaks'],
+    ['Uptime', uptimeText(now - A.startedAt), sim ? 'This demo run' : 'Since guarding started'],
+    ['Restarts', String(A.restarts), 'Camera restarted by the watchdog'],
+    ['Battery', b ? `${Math.round(b.level * 100)}%` : 'Not reported', b ? (b.charging ? 'Charging' : 'Not charging') : ''],
+    ['CPU pressure', g?.pressure || 'Not reported', g?.pressure ? '' : 'This browser does not expose it'],
+  ];
+  const models = [];
+  if (sim) models.push(['Pose', 'Simulated people', '', '']);
+  const row = (k, name, on) => { if (src[k]) models.push([name, on, msText(src[k].median), msText(src[k].p95)]); };
+  row('pose', `Pose, ${v?.kind === 'full' ? 'high accuracy' : 'fast'}`, v?.delegate || '');
+  row('objects', 'Objects, room scan', v?.detDelegate || '');
+  row('sound', 'Sounds', 'CPU');
+  row('track', 'Tracking', 'CPU');
+  row('risk', 'Risk engine', 'CPU');
+  const phones = A.host?.phones() || [];
+  const ago = A.host?.beatAt ? Math.round((Date.now() - A.host.beatAt) / 1000) : null;
+  const rows = [
+    ['Floor', { sheet: 'Measured with an A4 sheet', walk: 'Measured by walking', assumed: 'Estimated, not measured' }[A.floor?.mode] || 'Not measured'],
+    ['Family link', sim ? 'Mum’s phone, simulated' : phones.length ? phones.map(p => p.rtt != null ? `${p.name} (test ${p.rtt} ms)` : p.name).join(', ') : 'No family phone yet'],
+    ['Last heartbeat', sim ? 'Not used in the demo room' : ago != null ? `${ago} s ago` : 'Not sent yet'],
+    ['Voice with an adult in reach', `${A.engine?.stats.voiceSupervised ?? 0} times (target 0)`],
+  ];
+  const busy = A.bench.running(now);
+  const bench = busy ? `Measuring the next 10 s of guarding, ${A.bench.left(now)} s left.`
+    : res ? `Showing the 10 s benchmark that ended at ${new Date(A.bench.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Showing the latest frames.';
+  return { tiles, models, rows, bench, busy };
+}
+function healthTick(force) {
+  const now = performance.now();
+  if (A.bench.tick(now, () => perf.summary())) A.bench.endedAt = Date.now();
+  if (!healthView.on || (!force && now - (A.hvAt || 0) < 1000)) return;
+  A.hvAt = now;
+  healthView.render(healthData());
+}
+// Numbers only: no pictures, no names. A file on this phone, shared only if the parent chooses to.
+function exportReport() {
+  const d = healthData(), at = new Date();
+  const rep = {
+    app: 'Nazar', at: at.toISOString(), mode: A.mode, device: navigator.userAgent,
+    tiles: Object.fromEntries(d.tiles.map(([k, val, sub]) => [k, sub ? `${val} (${sub})` : val])),
+    models: d.models.map(([stage, on, median, p95]) => ({ stage, on, median, p95 })),
+    timingsMs: perf.summary(), benchmarkMs: A.bench.result, familyPhones: A.host?.count || 0, engine: A.engine?.stats ?? null,
+  };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: 'application/json' }));
+  a.download = `nazar-health-${at.toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 function guardScreen(st, snap) {
   if (A.mode === 'live' && !setup.isOpen && !A.gvShown) { A.gvShown = true; guardView.show(true); }
   if (!guardView.on) return;
@@ -1120,6 +1190,7 @@ function ui() {
   else st = snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' };
   setStatus(st);
   guardScreen(st, snap);
+  healthTick();
   const hc = A.mode === 'live' ? A.camHealth?.health.list().find(c => c.level === 'notice') : null;
   $('#chipHealth').hidden = !hc;
   if (hc) { $('#chipHealth').textContent = hc.title; $('#chipHealth').className = 'chip st-notice'; }
@@ -1279,7 +1350,7 @@ function onHealth({ started, ended }, health) {
 // Watchdog: no processed frame for 3 s while on screen. Rebuild the pose model and start the camera again.
 async function restartPipeline() {
   if (A.restarting || A.mode !== 'live') return;
-  A.restarting = true;
+  A.restarting = true; A.restarts++;
   try { await A.vision?.setModel(settings.model); await startCamera(); A.lastFrameAt = performance.now(); }
   catch (e) { console.warn('restart failed', e); }
   A.restarting = false;

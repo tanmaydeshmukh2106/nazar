@@ -42,7 +42,7 @@ export class FamilyHost {
       peer.on('open', () => {
         this.ready = true;
         clearInterval(this.beat);
-        this.beat = setInterval(() => this.send(this.heartbeat()), HEARTBEAT.everyMs);
+        this.beat = setInterval(() => { this.beatAt = Date.now(); this.send(this.heartbeat()); }, HEARTBEAT.everyMs);
         resolve(code);
       });
       peer.on('connection', conn => this._accept(conn));

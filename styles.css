@@ -639,3 +639,26 @@ a { color: var(--text); text-underline-offset: 3px; }
 .gv-sheet button { min-height: 56px; background: none; border: 0; color: var(--text); font: 500 16px var(--font); text-align: left; padding: 0 var(--s5); }
 .gv-sheet button:hover { background: var(--ink-2); }
 @media (prefers-reduced-motion: reduce) { .gv.lvl-sos .gv-flood .gv-shape { animation: none; outline: 5px solid var(--ink-0); outline-offset: 8px; border-radius: 50%; } .gv-top, .gv-mid, .gv-facts { transition: none; } }
+
+/* Health screen (DESIGN 4.6) */
+.hv { position: fixed; inset: 0; z-index: 70; overflow-y: auto; background: var(--ink-0); color: var(--text); }
+.hv-in { max-width: 760px; margin: 0 auto; padding: var(--s4) var(--s4) var(--s6); display: grid; gap: var(--s4); }
+.hv-top { display: flex; align-items: center; justify-content: space-between; }
+.hv-top h2 { margin: 0; font-size: 22px; }
+.hv-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1px; margin: 0; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
+.hv-tiles div { background: var(--ink-1); padding: var(--s3) var(--s4); }
+.hv-tiles dt { color: var(--text-3); font-size: 13px; }
+.hv-tiles dd { margin: 4px 0 0; font: 600 22px var(--font); font-variant-numeric: tabular-nums; }
+.hv-tiles small { display: block; margin-top: 2px; font: 400 13px var(--font); color: var(--text-2); }
+.hv-models { width: 100%; border-collapse: collapse; font-size: 14px; }
+.hv-models caption { text-align: left; color: var(--text-3); font-size: 13px; padding-bottom: var(--s2); }
+.hv-models th { text-align: left; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--line-2); padding: 8px 6px; }
+.hv-models td { border-bottom: 1px solid var(--line); padding: 8px 6px; }
+.hv-models .hv-t, .hv-models th:nth-child(n+3) { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.hv-rows { display: grid; grid-template-columns: max-content 1fr; gap: 8px var(--s4); margin: 0; font-size: 14px; }
+.hv-rows dt { color: var(--text-3); }
+.hv-rows dd { margin: 0; overflow-wrap: anywhere; }
+.hv-bench { margin: 0; color: var(--text-2); font-size: 14px; }
+.hv-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.hv-note { margin: 0; color: var(--text-3); font-size: 13px; }
+@media (max-width: 560px) { .hv-rows { grid-template-columns: 1fr; gap: 2px; } .hv-rows dd { margin-bottom: 8px; } .hv-tiles { grid-template-columns: 1fr 1fr; } .hv-tiles dd { font-size: 18px; } }

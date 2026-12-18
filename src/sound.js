@@ -1,6 +1,7 @@
 // Sound cues with YAMNet: running water, a thud, crying, a smoke alarm, distractions, cooking, breaking glass.
 // On-device, nothing recorded.
 import { CFG, SOUND_GROUPS } from './config.js';
+import { perf } from './perf.js';
 
 export const AUDIO_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@0.10.14';
 export const YAMNET = 'https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite';
@@ -41,7 +42,9 @@ export class SoundCues {
     this.proc = this.ctx.createScriptProcessor(16384, 1, 1);
     this.proc.onaudioprocess = e => {
       let res;
+      const t0 = performance.now();
       try { res = this.clf.classify(e.inputBuffer.getChannelData(0), this.ctx.sampleRate); } catch { return; }
+      perf.add('sound', performance.now() - t0);
       const cats = res?.[res.length - 1]?.classifications?.[0]?.categories || [];
       this.top = cats[0] ? `${cats[0].categoryName} (${Math.round(cats[0].score * 100)}%)` : '';
       onScores?.(cats);

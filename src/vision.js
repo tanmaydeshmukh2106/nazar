@@ -1,5 +1,6 @@
 // Perception: people and 33-point body pose (MediaPipe Pose Landmarker), objects for the room scan
 // (EfficientDet-Lite0). GPU first, CPU fallback. Everything runs on the device.
+import { perf } from './perf.js';
 
 export const VISION_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
 const M = 'https://storage.googleapis.com/mediapipe-models';
@@ -63,6 +64,7 @@ export class Vision {
     const dt = performance.now() - t0;
     this.ms = this.samples ? this.ms * 0.9 + dt * 0.1 : dt;
     this.samples++;
+    perf.add('pose', dt);
     const lists = r.landmarks || [], world = r.worldLandmarks || [];
     lists.forEach((l, i) => { if (world[i]) l.world = world[i]; });
     return lists;
@@ -80,7 +82,9 @@ export class Vision {
   // `src` is the live video or a still frame on a canvas.
   objects(src) {
     if (!this.det) return [];
+    const t0 = performance.now();
     const r = this.det.detectForVideo(src, this.ts());
+    perf.add('objects', performance.now() - t0);
     const W = src.videoWidth || src.width || 1, H = src.videoHeight || src.height || 1;
     return (r.detections || []).map(d => {
       const c = d.categories[0] || {}, b = d.boundingBox;
