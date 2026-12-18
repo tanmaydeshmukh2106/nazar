@@ -4,6 +4,8 @@
 import { ROOM } from '../scenarios.js';
 
 const THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.187.0/+esm';
+// On a phone, a smaller shadow map and fewer pixels keep the room light on the GPU.
+const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 let T = null, renderer = null, failed = false;
 
 // Resolves to a Room3D for this simulation, or null when 3D is not available.
@@ -99,7 +101,7 @@ class Room3D {
     sun.castShadow = true;
     const sc = sun.shadow.camera;
     Object.assign(sc, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 20 });
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(PHONE ? 1024 : 2048, PHONE ? 1024 : 2048);
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 4;
     s.add(sun, sun.target);
     // A warm fill from the room side, so faces turned to the camera are not flat.
@@ -217,7 +219,7 @@ class Room3D {
     this.box([-2.36, -2.3], [0, 2.16], [6.26, 6.44], frame); this.box([-1.2, -1.14], [0, 2.16], [6.26, 6.44], frame);
     this.box([-2.36, -1.14], [2.1, 2.16], [6.26, 6.44], frame);
     this.box([-2.3, -1.2], [0, 0.02], [6.26, 6.44], frame, { cast: false });
-    const glass = this.mat('#cfe0e6', { roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.22, depthWrite: false });
+    const glass = this.mat('#b7cbd3', { roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.4, depthWrite: false });
     const g = new T.Group();
     const pane = new T.Mesh(this.geo(new T.BoxGeometry(1.1, 2.08, 0.012)), glass);
     pane.position.set(0, 1.05, 0); g.add(pane);
@@ -409,7 +411,7 @@ class Room3D {
 
   // ------------------------------------------------------------------ each frame
   render(vp, dpr) {
-    const w = Math.max(1, Math.round(vp.w)), h = Math.max(1, Math.round(vp.h)), pr = Math.min(dpr || 1, 1.75);
+    const w = Math.max(1, Math.round(vp.w)), h = Math.max(1, Math.round(vp.h)), pr = Math.min(dpr || 1, PHONE ? 1.5 : 1.75);
     const key = `${w}x${h}@${pr}`;
     if (key !== this.size) { this.size = key; renderer.setPixelRatio(pr); renderer.setSize(w, h, false); }
     const st = this.sim.door('sim-balcony');
