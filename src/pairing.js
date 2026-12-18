@@ -49,7 +49,11 @@ export function phoneLine(p, now) {
 }
 
 // sim: the guardian is running the demo room, so alerts here come from the simulated home.
-const HEALTH = { ok: 'Guardian OK', sim: 'Simulation running', setup: 'Guardian is being set up', nocamera: 'Guardian camera is off', paused: 'Guardian is paused' };
+const HEALTH = {
+  ok: 'Guardian OK', sim: 'Simulation running', setup: 'Guardian is being set up', nocamera: 'Guardian camera is off', paused: 'Guardian is paused',
+  covered: 'Guardian camera is covered', dark: 'Too dark for the guardian to see', stalled: 'Guardian camera is restarting',
+  moved: 'Guardian phone moved', batteryLow: 'Guardian battery low', batteryCritical: 'Guardian battery very low', hot: 'Guardian phone is hot',
+};
 const CALM = new Set(['ok', 'sim']);
 
 // One status line for the family phone: { level, text, detail }. Level is calm, notice or escalate.

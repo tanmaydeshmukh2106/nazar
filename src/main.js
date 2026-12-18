@@ -3,6 +3,7 @@ import { CFG, HAZARDS, STAGES, COCO_HAZARD, FAMILY_JOINTS } from './config.js';
 import { Floor } from './floor.js';
 import { toPerson, Tracker } from './scene.js';
 import { upVector, POSTURE_WORDS } from './posture.js';
+import { CamHealth } from './perception/camhealth.js';
 import { Engine, Governor, labelOf, distractionWords } from './engine.js';
 import { Recorder } from './recorder.js';
 import { Advisor, fmtMin } from './advisor.js';
@@ -149,7 +150,7 @@ function process(now) {
   A.frameStart = performance.now();
   let lists = [];
   if (A.mode === 'sim') lists = A.sim.landmarks();
-  else { try { lists = A.vision.detect(A.video); } catch (e) { console.warn(e); return; } }
+  else { try { lists = A.vision.detect(A.video); A.lastFrameAt = performance.now(); } catch (e) { console.warn(e); return; } }
   const t1 = performance.now();
   const people = [];
   for (const lm of lists) { const p = toPerson(lm); if (p) people.push(p); }
@@ -323,7 +324,7 @@ function pairing() {
 function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
   return {
-    health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : 'ok',
+    health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : A.camHealth?.health.word || 'ok',
     fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
@@ -495,6 +496,7 @@ async function startGuard() {
   if (settings.pair?.code) ensureHost().catch(() => { if (my === A.session) toast('Family link offline', 'Alerts will sound in this room only.', 'notice'); });
   if (!A.sensors) A.sensors = new Sensors();
   A.sensors.start().catch(() => {});
+  startHealth();
   if (settings.sound) startSound();
   if (!settings.setupDone) setup.open();
   else if (!A.zones.length) setup.open(2);
@@ -530,6 +532,7 @@ function upNow() {
 }
 // Measured by walking (same camera and picture shape only), else an A4 sheet, else an assumed camera.
 function applyFloor() {
+  A.camHealth?.health.clearMoved(); A.upOverride = null; A.healthRef = null;
   const w = settings.walk, camId = A.stream?.getVideoTracks()[0]?.getSettings?.().deviceId || '';
   if (w && Math.abs(w.aspect - A.aspect) < 0.02 && (!w.cameraId || !camId || w.cameraId === camId)) {
     try { A.floor.setCamera(w.cam, A.aspect); return; } catch {}
@@ -878,7 +881,11 @@ function gate(title, text, buttons = [], busy = false) {
 function ui() {
   const snap = A.snap, g = A.governor;
   if (A.mode === 'live' && setup.isOpen) setStatus({ level: 'idle', title: 'Setting up', detail: 'Guarding starts when setup is done.' });
+  else if (A.mode === 'live' && A.camHealth && !A.camHealth.health.seeing) { const c = A.camHealth.health.list()[0]; setStatus({ level: 'escalate', title: c.title, detail: c.detail }); }
   else setStatus(snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' });
+  const hc = A.mode === 'live' ? A.camHealth?.health.list().find(c => c.level === 'notice') : null;
+  $('#chipHealth').hidden = !hc;
+  if (hc) { $('#chipHealth').textContent = hc.title; $('#chipHealth').className = 'chip st-notice'; }
   const tierText = { hazard: 'near a hazard', present: 'people in view', idle: 'room empty' }[g.tier];
   const chip = $('#chipFps');
   chip.textContent = `${g.fps} fps, ${tierText}`;
@@ -982,11 +989,47 @@ function renderLive() {
   $('#engineKv').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v.startsWith('<span') ? v : esc(v)}</dd>`).join('');
 }
 
+// ---------------------------------------------------------------- camera health
+// FEATURES B9: dark, covered, paused, stalled, moved, battery and heat, checked once a second while guarding.
+function startHealth() {
+  A.lastFrameAt = performance.now();
+  A.camHealth ??= new CamHealth({
+    video: () => A.video, sensors: () => A.sensors, governor: () => A.governor,
+    // Gravity when the floor was measured by walking, else when guarding started (or "It did not move").
+    refUp: () => A.upOverride || settings.walk?.up || (A.healthRef ??= A.sensors?.pose?.(1500)?.up || null),
+    lastFrameAt: () => A.videoReady && A.running && A.mode === 'live' ? A.lastFrameAt : null,
+    onChange: onHealth,
+  });
+  A.camHealth.start();
+}
+function onHealth({ started, ended }, health) {
+  const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
+  for (const c of health.list().filter(c => started.includes(c.id))) {
+    const title = c.id.startsWith('battery') && typeof b?.level === 'number' ? `${c.title}, ${Math.round(b.level * 100)}%` : c.title;
+    const action = c.id === 'moved' ? { label: 'Measure again', on: () => setup.open(SETUP_STEPS.findIndex(s => s.id === 'measure'), { only: true }) } : null;
+    toast(title, c.detail, c.level, action);
+    if (c.family) sendFamily({ level: 'notice', title: c.id === 'moved' ? 'The guardian phone moved' : title, body: c.detail }, true);
+    if (c.family && A.host?.count) feed('notice', title);
+  }
+  // The family hears when the guardian can see again.
+  if (ended.some(id => ['covered', 'dark', 'paused'].includes(id)) && health.seeing) sendFamily({ level: 'info', title: 'The guardian can see again', body: '' }, true);
+  if (started.includes('stalled')) restartPipeline();
+}
+// Watchdog: no processed frame for 3 s while on screen. Rebuild the pose model and start the camera again.
+async function restartPipeline() {
+  if (A.restarting || A.mode !== 'live') return;
+  A.restarting = true;
+  try { await A.vision?.setModel(settings.model); await startCamera(); A.lastFrameAt = performance.now(); }
+  catch (e) { console.warn('restart failed', e); }
+  A.restarting = false;
+}
+
 // ---------------------------------------------------------------- leaving
 function leaveMonitor() {
   A.running = false; cancelAnimationFrame(A.raf);
   setup.close();
   stopCamera();
+  A.camHealth?.stop();
   A.sensors?.stop();
   A.doors?.stop();
   A.sound?.stop();

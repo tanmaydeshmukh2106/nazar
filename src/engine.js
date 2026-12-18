@@ -364,7 +364,8 @@ export class Governor {
     if (this.pressure === 'critical') { fps = Math.min(fps, 5); why = 'device under heavy load'; }
     else if (this.pressure === 'serious' && tier === 'hazard') { fps = 15; why = 'device warm'; }
     const b = this.battery;
-    if (b && !b.charging && b.level < 0.2 && fps > 15) { fps = 15; why = 'battery low'; }
+    if (b && !b.charging && b.level < 0.15 && fps > CFG.governor.present) { fps = CFG.governor.present; why = 'battery very low'; }
+    else if (b && !b.charging && b.level < 0.2 && fps > 15) { fps = 15; why = 'battery low'; }
     if (this.minFps > fps && this.pressure !== 'critical') { fps = this.minFps; why = why || 'measuring the room'; }
     this.tier = tier; this.fps = fps; this.why = why;
   }
