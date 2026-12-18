@@ -105,6 +105,7 @@ function initPipeline() {
 
 function setMode(mode) {
   A.mode = mode;
+  $('#viewWrap').classList.toggle('sim', mode === 'sim');
   $('#monMode').textContent = mode === 'sim' ? 'Simulation' : 'Guarding';
   $('#caption').hidden = mode !== 'sim';
   $('#summary').hidden = true; $('#gate').hidden = true; $('#hint').hidden = true;
@@ -907,7 +908,7 @@ function toast(title, body = '', level = '', action = null) {
   if ($('#monitor').hidden) return;
   const box = $('#toasts'), el = document.createElement('div');
   el.className = 'toast' + (level ? ' l-' + level : '');
-  el.innerHTML = `<b>${esc(title)}</b>${body ? esc(body) : ''}`;
+  el.innerHTML = `<b>${esc(title)}</b>${body ? `<span>${esc(body)}</span>` : ''}`;
   if (action) {
     const b = document.createElement('button');
     b.className = 'btn sm'; b.textContent = action.label;

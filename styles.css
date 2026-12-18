@@ -145,8 +145,8 @@ a { color: var(--text); text-underline-offset: 3px; }
 .sheet h3 { margin: 0 0 var(--s3); font-size: 20px; font-weight: 600; }
 
 .toasts {
-  position: absolute; left: 50%; bottom: var(--s3); transform: translateX(-50%); z-index: 4; pointer-events: none;
-  display: flex; flex-direction: column-reverse; gap: var(--s2); width: min(420px, calc(100% - 24px));
+  position: absolute; right: var(--s3); bottom: var(--s3); z-index: 4; pointer-events: none;
+  display: flex; flex-direction: column-reverse; gap: var(--s2); width: min(360px, calc(100% - 24px));
 }
 .toast {
   background: var(--ink-2); border: 1px solid var(--line-2); border-radius: var(--r-ctl);
@@ -155,6 +155,15 @@ a { color: var(--text); text-underline-offset: 3px; }
 }
 .toast::before { content: ""; width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--text-3); grid-row: span 2; }
 .toast b { display: block; font-size: 14px; color: var(--text); font-weight: 600; }
+/* On a phone the view is small: only the newest message, in two lines at most. */
+@media (max-width: 560px) {
+  .toast:not(:first-child) { display: none; }
+  .toast span { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .view-wrap.sim .flash { border-width: 4px; }
+  .view-wrap.sim .flash-text { padding: 4px 14px 6px; }
+  .view-wrap.sim .flash .flash-text b { font-size: 18px; }
+  .view-wrap.sim .flash-text span { font-size: 13px; }
+}
 .toast.l-ack::before { background: var(--calm); }
 .toast.l-notice::before { background: var(--notice); border-radius: 0; clip-path: polygon(50% 4%, 98% 94%, 2% 94%); }
 .toast.l-voice::before { background: var(--voice); border-radius: 0; clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
@@ -255,8 +264,13 @@ a { color: var(--text); text-underline-offset: 3px; }
 .flash.lvl-voice { --fc: var(--voice); }
 .flash.lvl-escalate, .flash.lvl-sos { --fc: var(--escalate); }
 .flash-text { text-align: center; padding: var(--s4) var(--s5); color: var(--ink-0); }
-.flash-text b { display: block; font-size: clamp(36px, 6vw, 72px); font-weight: 700; letter-spacing: -.02em; line-height: 1.05; }
+.flash .flash-text b { display: block; font-size: clamp(36px, 6vw, 72px); font-weight: 700; letter-spacing: -.02em; line-height: 1.05; color: var(--ink-0); }
 .flash-text span { display: block; margin-top: var(--s2); font-size: 18px; font-weight: 500; }
+/* In the demo room the room alert is a frame and a banner, so the child turning back stays in view. */
+.view-wrap.sim .flash { background: none; border: 6px solid var(--fc, var(--voice)); place-items: start center; }
+.view-wrap.sim .flash-text { background: var(--fc, var(--voice)); padding: 8px 22px 10px; border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
+.view-wrap.sim .flash .flash-text b { font-size: clamp(22px, 2.6vw, 34px); }
+.view-wrap.sim .flash-text span { margin-top: 2px; font-size: 15px; }
 
 .hint {
   position: absolute; left: 50%; top: var(--s3); transform: translateX(-50%); z-index: 3;
