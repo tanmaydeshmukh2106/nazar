@@ -260,7 +260,8 @@ export class FamilyPhone {
     f.live = !!on;
     $('#famSee').hidden = !f.live;
     $('#faSee').hidden = !f.live || $('#faGo').hidden;
-    if (!f.live) this.closeView(false);
+    // Live view turned off: close a live view, but not a recording being watched.
+    if (!f.live && !f.recv) this.closeView(false);
   }
   // ---- event recordings (FEATURES C8): the guardian sends an alert's snapshots; shown from memory, never saved.
   setRec(on) {
