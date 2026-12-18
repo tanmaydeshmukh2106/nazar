@@ -61,7 +61,7 @@ export class Engine {
     this.ack = null;
     this.climbEv = null;
     this.exits = new ExitWatch();
-    this.falls = new FallWatch(); this.climbSeen = -1e9;
+    this.falls = new FallWatch(); this.climbSeen = -1e9; this.heldSeen = -1e9;
     this.alone?.reset();
     this.posture?.reset();
     this.sup?.reset();
@@ -170,7 +170,7 @@ export class Engine {
       if (!top || RANK[s.state] > RANK[top.s.state] || (RANK[s.state] === RANK[top.s.state] && s.R > top.s.R)) top = { z, s };
     }
     this._sos(now, child);
-    this._fall(now, child, posture);
+    this._fall(now, child, posture, nearD);
     this._exit(now, child, adults, posture, nearD);
     this._nap(now, child, posture, nearD);
     const al = this.alone.step(now, { childSeen: !!child, adultInView: adults.length > 0 || now < this.sup.hereUntil, paused: this.nap.voiceOff });
@@ -295,10 +295,11 @@ export class Engine {
   }
 
   // A fall seen in the pose (FEATURES B8): SOS without a thud; with a thud as well, the reason says both.
-  _fall(now, child, posture) {
+  _fall(now, child, posture, nearD) {
     if (posture === 'climb') this.climbSeen = now;
+    if (posture === 'carried' || nearD <= CFG.reach.adultReachM) this.heldSeen = now;
     const p = child?.person;
-    const ins = { seen: !!child, hipY: p?.hip?.y, bodyH: p?.h, at: child?.floor || null, posture, climbed: now - this.climbSeen < 2000 };
+    const ins = { seen: !!child, hipY: p?.hip?.y, bodyH: p?.h, at: child?.floor || null, posture, climbed: now - this.climbSeen < 2000, held: now - this.heldSeen < 1500 };
     for (const e of this.falls.step(now, ins)) {
       if (e.type === 'fall-check') { this.emit({ type: 'fall-check', now }); continue; }
       if (now - this.snd.sosAt < 15000) continue;

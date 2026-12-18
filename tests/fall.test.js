@@ -29,3 +29,11 @@ test('no SOS for sitting down, getting up again, or moving after the drop; a cli
   for (let t = 0; t <= 3000; t += 100) fr3.push([t, { hipY: 0.4 + t / 3000 * 0.12, posture: t > 2000 ? 'lying' : 'sit' }]);
   assert.equal(run(slow, fr3).length, 0, 'lying down slowly is not a fall');
 });
+
+test('no SOS when an adult puts the child down: a drop while held or with an adult in reach is not a fall', () => {
+  const w = new FallWatch(), fr = [];
+  for (let t = 0; t <= 400; t += 100) fr.push([t, { hipY: 0.4, posture: 'stand', held: true }]);
+  fr.push([600, { hipY: 0.52, posture: 'lying', held: true }]);
+  for (let t = 700; t <= 8000; t += 100) fr.push([t, { hipY: 0.52, posture: 'lying', held: false }]);
+  assert.deepEqual(run(w, fr), []);
+});
