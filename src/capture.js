@@ -11,7 +11,7 @@ export class Capture {
   // mode: 'off' | 'snaps' | 'video'. stream(): a fresh MediaStream to record video from.
   constructor({ mode = 'off', persist = false, stream = null, onError = null } = {}) {
     Object.assign(this, { mode, persist, stream, onError });
-    this.ring = new Ring(); this.clips = new Map(); this.saved = new Map(); this.last = -1e9; this.busy = false;
+    this.ring = new Ring(); this.clips = new Map(); this.saved = new Map(); this.last = -1e9; this.busy = false; this.gen = 0;
     this.cv = document.createElement('canvas'); this.cx = this.cv.getContext('2d');
   }
   setMode(mode) {
@@ -75,9 +75,10 @@ export class Capture {
     if (c.saving) return;
     c.saving = true; c.done = true;
     this.clips.delete(c.id);
+    const gen = this.gen;
     let video = null;
     if (c.video) { this.stopRec(c); video = await Promise.race([c.video, new Promise(r => setTimeout(() => r(null), 3000))]); }
-    if (!c.frames.length && !video) return;
+    if (gen !== this.gen || (!c.frames.length && !video)) return;   // deleted meanwhile, or nothing to keep
     const rec = {
       key: `${c.meta.wall}-${c.id}`, eid: c.id, at: c.meta.wall, t0: c.at, title: c.meta.title || '', level: c.meta.level || '',
       frames: c.frames.map(f => ({ t: f.t, blob: f.blob })), video, bytes: c.bytes + (video?.size || 0),
@@ -87,8 +88,11 @@ export class Capture {
       while (this.saved.size > 12) this.saved.delete(this.saved.keys().next().value);
       return;
     }
-    try { await idb.put('rec', rec.key, rec); this.saved.set(c.id, rec.key); await this.prune(); }
-    catch (e) { this.onError?.(e); }
+    try {
+      await idb.put('rec', rec.key, rec);
+      if (gen !== this.gen) { await idb.del('rec', rec.key); return; }
+      this.saved.set(c.id, rec.key); await this.prune();
+    } catch (e) { this.onError?.(e); }
   }
   // Saves every clip still open, as it is (leaving the screen).
   async flush() { await Promise.all([...this.clips.values()].map(c => this.finish(c))); this.mode = 'off'; this.ring.clear(); }
@@ -109,5 +113,11 @@ export class Capture {
     try { const e = await navigator.storage?.estimate?.(); if (e?.quota) cap = Math.min(cap, e.quota * 0.2); } catch {}
     for (const k of toPrune(list, Date.now(), cap)) await idb.del('rec', k);
   }
-  async clearAll() { this.saved.clear(); if (this.persist) await clearRecordings(); }
+  // Deletes every recording, including clips still open or being saved: nothing from before reappears later.
+  async clearAll() {
+    this.gen++;
+    for (const c of this.clips.values()) { c.saving = true; this.stopRec(c); }
+    this.clips.clear(); this.ring.clear(); this.saved.clear();
+    if (this.persist) await clearRecordings();
+  }
 }
