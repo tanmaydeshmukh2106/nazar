@@ -580,7 +580,7 @@ function buildSettings() {
       <label class="field"><span>Camera</span><select id="stCam">${camOptions()}</select></label>
     </div></div>
     <div class="card"><div class="card-h"><h3>Room</h3></div><div class="row"><button class="btn" id="stZones">Edit the dangers</button><button class="btn" id="stFloor">Measure the floor</button><button class="btn" id="stFamily">Add a family phone</button><button class="btn" id="stChild">Set up again</button></div></div>
-    <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones and your recorded voice stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
+    <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones, taught doors and your recorded voice stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
   childSettings.mount(el.querySelector('#stCv'), isSim ? 'sim' : 'settings');
   const on = (id, ev, fn) => { const x = el.querySelector('#' + id); if (x) x[ev] = fn; };
   on('stRestart', 'onclick', () => route());
@@ -593,8 +593,8 @@ function buildSettings() {
   on('stFamily', 'onclick', () => setup.open(4, { only: true }));
   on('stChild', 'onclick', () => setup.open(0));
   on('stReset', 'onclick', async () => {
-    if (!confirm('Erase all settings, hazard zones, the floor measurement and your recorded voice from this browser?')) return;
-    store.del('nazar.settings'); await bank.clear();
+    if (!confirm('Erase all settings, hazard zones, the floor measurement, taught doors and your recorded voice from this browser?')) return;
+    store.del('nazar.settings'); store.del('nazar.doors'); await bank.clear();
     location.hash = '#/'; location.reload();
   });
 }
