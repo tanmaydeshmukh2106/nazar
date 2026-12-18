@@ -88,3 +88,27 @@ export function agoText(rx, now) {
 export function ringDue(ui, rx, lastRing, now) {
   return !!ui?.repeatMs && now - rx < RING_MAX_MS && now - lastRing >= ui.repeatMs;
 }
+
+// Live view (FEATURES C7): off by default, phone to phone only, 60 s with one "+60 s", at most two viewers.
+export const VIEW = { secs: 60, extendS: 60, maxViewers: 2, width: 640, height: 360, fps: 15 };
+// Whether the guardian can show the room to one more phone now.
+export function viewDecision({ enabled, viewers = 0, hasVideo }) {
+  if (!enabled) return { ok: false, reason: 'off' };
+  if (!hasVideo) return { ok: false, reason: 'novideo' };
+  if (viewers >= VIEW.maxViewers) return { ok: false, reason: 'busy' };
+  return { ok: true, reason: '' };
+}
+export const VIEW_DENIED = {
+  off: 'Live view is off on the guardian phone.',
+  novideo: 'The guardian has no picture to show right now.',
+  busy: 'Two phones are already viewing. Try again in a minute.',
+  direct: 'Live view needs a direct connection. Alerts still work.',
+};
+// The line shown in the room while anyone is viewing: "Papa is viewing", "Papa and Mum are viewing".
+export function viewerLine(names) {
+  const n = [...new Set(names.filter(Boolean))];
+  if (!n.length) return '';
+  return n.length === 1 ? `${n[0]} is viewing` : `${n.slice(0, -1).join(', ')} and ${n.at(-1)} are viewing`;
+}
+// Seconds left in a view that started at `at` (ms), with the extension if it was asked for.
+export const viewLeft = (at, extended, now) => Math.max(0, Math.ceil((at + (VIEW.secs + (extended ? VIEW.extendS : 0)) * 1000 - now) / 1000));

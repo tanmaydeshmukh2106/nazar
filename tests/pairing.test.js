@@ -79,3 +79,17 @@ test('family alert presentation: banner for notices, takeover and repeat ring fo
   assert.equal(ringDue(esc, 0, RING_MAX_MS - 10, RING_MAX_MS + 6000), false);
   assert.equal(ringDue(alertUi('voice'), 0, 0, 60000), false);
 });
+
+test('live view: off by default, needs a picture, two viewers at most, 60 s plus one extension', async () => {
+  const { viewDecision, viewerLine, viewLeft } = await import('../src/pairing.js');
+  assert.deepEqual(viewDecision({ enabled: false, hasVideo: true }), { ok: false, reason: 'off' });
+  assert.equal(viewDecision({ enabled: true, hasVideo: false }).reason, 'novideo');
+  assert.equal(viewDecision({ enabled: true, hasVideo: true, viewers: 2 }).reason, 'busy');
+  assert.equal(viewDecision({ enabled: true, hasVideo: true, viewers: 1 }).ok, true);
+  assert.equal(viewerLine([]), '');
+  assert.equal(viewerLine(['Papa']), 'Papa is viewing');
+  assert.equal(viewerLine(['Papa', 'Mum', 'Papa']), 'Papa and Mum are viewing');
+  assert.equal(viewLeft(0, false, 59001), 1);
+  assert.equal(viewLeft(0, false, 61000), 0);
+  assert.equal(viewLeft(0, true, 61000), 59);
+});

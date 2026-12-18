@@ -267,6 +267,8 @@ a { color: var(--text); text-underline-offset: 3px; }
 .flash .flash-text b { display: block; font-size: clamp(36px, 6vw, 72px); font-weight: 700; letter-spacing: -.02em; line-height: 1.05; color: var(--ink-0); }
 .flash-text span { display: block; margin-top: var(--s2); font-size: 18px; font-weight: 500; }
 /* In the demo room the room alert is a frame and a banner, so the child turning back stays in view. */
+/* Live view: the room always knows who is looking. */
+.viewing { position: absolute; left: 0; right: 0; top: 0; z-index: 3; padding: 8px var(--s3); background: var(--ink-2); color: var(--text); font-weight: 600; font-size: 15px; text-align: center; border-bottom: 1px solid var(--line-2); }
 .view-wrap.sim .flash { background: none; border: 6px solid var(--fc, var(--voice)); place-items: start center; }
 .view-wrap.sim .flash-text { background: var(--fc, var(--voice)); padding: 8px 22px 10px; border-radius: 0 0 var(--r-ctl) var(--r-ctl); }
 .view-wrap.sim .flash .flash-text b { font-size: clamp(22px, 2.6vw, 34px); }
@@ -490,6 +492,12 @@ a { color: var(--text); text-underline-offset: 3px; }
 .fam-alert.l-escalate, .fam-alert.l-sos { --fc: var(--escalate); }
 .fam-alert.l-info { --fc: var(--ink-2); }
 .fam-alert.l-ack { --fc: var(--calm); }
+.fam-viewer { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; grid-template-rows: 1fr auto; }
+.fam-viewer video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.fv-left { position: absolute; top: var(--s3); right: var(--s3); font-size: 18px; color: var(--text); background: var(--ink-1); padding: 4px 10px; border-radius: var(--r-ctl); }
+.fv-msg { position: absolute; left: 0; right: 0; top: 40%; margin: 0; padding: 0 var(--s4); text-align: center; color: var(--text-2); }
+.fv-bar { display: flex; gap: var(--s2); justify-content: center; padding: var(--s3) var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); background: var(--ink-0); }
+.fv-bar .btn { min-height: 48px; min-width: 120px; }
 /* A notice is a banner at the top; the page stays usable under it. */
 .fam-alert.banner { inset: 0 0 auto 0; place-items: start stretch; padding: var(--s2); background: none; }
 .fam-alert.banner .fa-card { max-width: none; border: 2px solid var(--fc); padding: var(--s3) var(--s4); gap: var(--s2); }

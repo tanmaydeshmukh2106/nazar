@@ -106,7 +106,24 @@ export class FamilyHost {
   get count() { return this.conns.size; }
   names() { return [...this.conns.values()].map(c => c.name); }
   phones() { return [...this.conns.values()].map(({ name, presence, rtt, testAt }) => ({ name, presence, rtt, testAt })); }
+  // Live view (FEATURES C7): a media call to one phone, phone to phone. Returns false if it could not start.
+  call(peerId, stream, onEnd) {
+    try {
+      const c = this.peer?.call(peerId, stream);
+      if (!c) return false;
+      this.calls ??= new Map();
+      this.calls.get(peerId)?.close?.();
+      this.calls.set(peerId, c);
+      const done = () => { if (this.calls.get(peerId) === c) { this.calls.delete(peerId); onEnd?.(); } };
+      c.on('close', done); c.on('error', done);
+      return true;
+    } catch { return false; }
+  }
+  endCall(peerId) { const c = this.calls?.get(peerId); if (c) { this.calls.delete(peerId); try { c.close(); } catch {} } }
+  toPeer(peerId, msg) { const e = this.conns.get(peerId); if (e) this.to(e, msg); }
+
   stop() {
+    for (const id of [...(this.calls?.keys() || [])]) this.endCall(id);
     this.stopped = true; clearInterval(this.beat);
     try { this.peer?.destroy(); } catch {}
     this.peer = null; this.conns.clear(); this.ready = false;
@@ -126,6 +143,15 @@ export class FamilyClient {
       const peer = new Peer({ debug: 0 });
       this.peer = peer;
       peer.on('open', () => resolve());
+      // Live view: the guardian calls; this phone answers without sending anything back.
+      peer.on('call', call => {
+        try { this.view?.close(); } catch {}
+        this.view = call;
+        call.on('stream', s => this.h.onView?.(s, call));
+        call.on('close', () => { if (this.view === call) { this.view = null; this.h.onViewEnd?.(); } });
+        call.on('error', () => { if (this.view === call) { this.view = null; this.h.onViewEnd?.('direct'); } });
+        call.answer();
+      });
       peer.on('disconnected', () => { try { if (!peer.destroyed) peer.reconnect(); } catch {} });
       peer.on('error', e => {
         if (e.type === 'peer-unavailable') { h.onStatus?.('missing'); this._later(); }
@@ -176,5 +202,6 @@ export class FamilyClient {
       if (!this.closed && this.conn?.open && this.lastAt != null && Date.now() - this.lastAt > HEARTBEAT.offlineMs) this._dial();
     }, 5000);
   }
-  close() { this.closed = true; clearTimeout(this.retry); clearInterval(this.watch); try { this.peer?.destroy(); } catch {} this.peer = null; }
+  endView() { this.send({ type: 'view-end' }); try { this.view?.close(); } catch {} this.view = null; }
+  close() { try { this.view?.close(); } catch {} this.view = null; this.closed = true; clearTimeout(this.retry); clearInterval(this.watch); try { this.peer?.destroy(); } catch {} this.peer = null; }
 }

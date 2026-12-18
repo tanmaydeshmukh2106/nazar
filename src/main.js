@@ -15,7 +15,7 @@ import { Vision } from './vision.js';
 import { SoundCues } from './sound.js';
 import { FamilyHost, newCode } from './family.js';
 import { newKey } from './relay.js';
-import { pairLink, parsePair, phoneLine } from './pairing.js';
+import { pairLink, parsePair, phoneLine, VIEW, viewDecision, viewerLine, viewLeft } from './pairing.js';
 import { FamilyPhone } from './ui/familyphone.js';
 import { Sim } from './sim.js';
 import * as D from './draw.js';
@@ -41,7 +41,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', sayName: '', ageMonths: null, stage: 'crawler', lang: 'hi', phraseHi: callText('hi'), phraseEn: callText('en'),
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null,
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null, liveView: false,
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -336,7 +336,7 @@ function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : A.camHealth?.health.word || 'ok',
-    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null,
+    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
 }
@@ -348,9 +348,14 @@ function ensureHost() {
   const my = A.session, host = new FamilyHost();
   A.host = host;
   const starting = host.start({
-    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode }); },
+    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode, live: !!settings.liveView }); },
     onLeave: c => feed('info', `${c.name}’s phone left`),
-    onMessage: (m, c) => { if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow()); },
+    onMessage: (m, c) => {
+      if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow());
+      else if (m.type === 'view-req') startView(c);
+      else if (m.type === 'view-more') moreView(c);
+      else if (m.type === 'view-end') stopView(c?.conn?.peer);
+    },
     onChange: () => renderPhones(),
     onWait: n => { if (n === 1) toast('Getting the pairing code back', 'The last link is still closing. This can take a minute.'); },
     heartbeat,
@@ -729,6 +734,7 @@ function buildSettings() {
   const el = $('#pane-settings'), isSim = A.mode === 'sim';
   el.innerHTML = `<div class="card"><div class="card-h"><h3>Self-test</h3></div><p class="muted sm">${isSim ? 'Checks each part once. The demo room answers for the camera, the microphone and the family phone.' : 'Checks the camera, floor, dangers, voice, microphone, family phones and power once.'}</p><div class="selftest" id="stSelf" hidden></div><button class="btn primary" id="stSelfRun">Run the self-test</button></div>
   <div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
+  <div class="card"><div class="card-h"><h3>Live view</h3></div><div class="set-group"><label class="toggle"><span>Let family phones see the room live<small>Off unless you turn it on. A paired phone can ask to see ${isSim ? 'the demo room' : 'this view'} for 60 seconds, phone to phone. Everyone here sees who is viewing. No video ever goes to a server.</small></span><input type="checkbox" id="stLive" ${settings.liveView ? 'checked' : ''}></label></div></div>
   ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler who can stand. The room has a balcony door, a stove and a water bucket, and its floor is already measured.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
       <label class="toggle"><span>Sound cues<small>Running water, thuds, crying, smoke alarms, doorbells, phone rings, cooking and breaking glass. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
@@ -746,6 +752,11 @@ function buildSettings() {
     selfTestUi.mount(box, { fresh: true });
   });
   on('stRestart', 'onclick', () => route());
+  on('stLive', 'onchange', e => {
+    settings.liveView = e.target.checked; save();
+    if (!settings.liveView) for (const id of [...views.keys()]) stopView(id);
+    A.host?.send(A.host.heartbeat());
+  });
   on('stSound', 'onchange', e => { if (e.target.checked) startSound(); else stopSound(); });
   on('stPrivacy', 'onchange', e => { settings.privacy = e.target.checked; save(); });
   on('stModel', 'onchange', async e => { settings.model = e.target.value; save(); A.downgraded = true; try { await A.vision?.setModel(settings.model); toast('Pose model changed', ''); } catch {} });
@@ -1092,9 +1103,55 @@ async function restartPipeline() {
   A.restarting = false;
 }
 
+// ---------------------------------------------------------------- live view (FEATURES C7), off by default
+// A family phone asks; the guardian calls it with a small copy of the picture, phone to phone, for 60 s (+60 s once).
+// Everyone in the room sees who is viewing for the whole view.
+const views = new Map();   // peer id -> { name, at, extended, stream, t }
+function viewStream() {
+  if (A.mode === 'sim') return canvas.captureStream?.(VIEW.fps) || null;
+  const tr = A.videoReady && !settings.privacy ? A.stream?.getVideoTracks()[0] : null;
+  if (!tr) return null;
+  const c = tr.clone();
+  c.applyConstraints({ width: { ideal: VIEW.width }, height: { ideal: VIEW.height }, frameRate: { max: VIEW.fps } }).catch(() => {});
+  return new MediaStream([c]);
+}
+function startView(c) {
+  const id = c?.conn?.peer, host = A.host;
+  if (!id || !host) return;
+  if (views.has(id)) stopView(id);
+  const d = viewDecision({ enabled: settings.liveView, viewers: views.size, hasVideo: A.mode === 'sim' || (A.videoReady && !settings.privacy) });
+  const stream = d.ok ? viewStream() : null;
+  if (!stream) { host.toPeer(id, { type: 'view-denied', reason: d.ok ? 'novideo' : d.reason }); return; }
+  const v = { name: c.name, at: Date.now(), extended: false, stream };
+  views.set(id, v);
+  if (!host.call(id, stream, () => stopView(id))) { stopView(id); host.toPeer(id, { type: 'view-denied', reason: 'direct' }); return; }
+  host.toPeer(id, { type: 'view-start', secs: VIEW.secs });
+  v.t = setInterval(() => { if (!viewLeft(v.at, v.extended, Date.now())) stopView(id); }, 1000);
+  feed('info', `${c.name} is viewing the room`);
+  showViewing();
+}
+function moreView(c) {
+  const v = views.get(c?.conn?.peer);
+  if (v && !v.extended) { v.extended = true; A.host?.toPeer(c.conn.peer, { type: 'view-start', secs: viewLeft(v.at, true, Date.now()) }); }
+}
+function stopView(id) {
+  const v = views.get(id);
+  if (!v) return;
+  views.delete(id);
+  clearInterval(v.t);
+  for (const t of v.stream.getTracks()) t.stop();
+  A.host?.endCall(id);
+  showViewing();
+}
+function showViewing() {
+  const el = $('#viewing'), line = viewerLine([...views.values()].map(v => v.name));
+  el.hidden = !line; el.textContent = line;
+}
+
 // ---------------------------------------------------------------- leaving
 function leaveMonitor() {
   A.running = false; cancelAnimationFrame(A.raf);
+  for (const id of [...views.keys()]) stopView(id);
   setup.close();
   stopCamera();
   A.room3d?.dispose(); A.room3d = null;

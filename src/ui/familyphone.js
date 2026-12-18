@@ -2,7 +2,7 @@
 // stick-figure view, alerts with the reason, and "I'm going" so two people do not run. Where the person is (at
 // home or away) decides who gets notices. host: { settings, save, voice }.
 import { FamilyClient, cleanCode } from '../family.js';
-import { guardianState, guardianLine, alertUi, agoText, ringDue } from '../pairing.js';
+import { guardianState, guardianLine, alertUi, agoText, ringDue, VIEW_DENIED } from '../pairing.js';
 import { FAMILY_JOINTS, FAMILY_BONES } from '../config.js';
 import * as D from '../draw.js';
 
@@ -20,6 +20,10 @@ export class FamilyPhone {
     $('#famConnect').onclick = () => this.connect();
     $('#faGo').onclick = () => this.going();
     $('#faDismiss').onclick = () => this.hide();
+    $('#faSee').onclick = () => this.see();
+    $('#famSee').onclick = () => this.see();
+    $('#fvClose').onclick = () => this.closeView(true);
+    $('#fvMore').onclick = () => { if (this.fc?.send({ type: 'view-more' })) $('#fvMore').hidden = true; };
     for (const id of ['#famWhere', '#famWhereLive']) {
       $(id).addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) this.setWhere(b.dataset.v); });
     }
@@ -42,7 +46,8 @@ export class FamilyPhone {
   leave() {
     this.fc?.close(); this.fc = null;
     const f = this.f;
-    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); clearInterval(f.ringT); clearTimeout(f.doneT); }
+    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); clearInterval(f.ringT); clearTimeout(f.doneT); clearTimeout(f.viewWait); clearInterval(f.viewT); }
+    $('#famViewer').hidden = true; $('#fvVideo').srcObject = null; this.seeMsg('');
     this.f = null;
     $('#famAlert').hidden = true;
   }
@@ -90,7 +95,7 @@ export class FamilyPhone {
     const fc = new FamilyClient(), f = { name, frame: null, hb: null, active: null, alerts: [], raf: 0, tick: 0, slow: 0, opened: false, offline: false, linked: false, seen: new Set(), going: null };
     this.fc = fc; this.f = f;
     try {
-      await fc.connect(code, name, { onStatus: s => this.conn(s), onMessage: m => this.message(m) }, this.where);
+      await fc.connect(code, name, { onStatus: s => this.conn(s), onMessage: m => this.message(m), onView: s => this.onView(s), onViewEnd: r => this.onViewEnd(r) }, this.where);
       S.join = { code, key: this.key }; this.h.save();
       $('#famJoin').hidden = true; $('#famLive').hidden = false;
       $('#famAlerts').innerHTML = '<li class="l-info">Alerts from the guardian appear here.</li>';
@@ -124,7 +129,9 @@ export class FamilyPhone {
   message(m) {
     const f = this.f;
     if (!f || !m || typeof m !== 'object') return;
-    if (m.type === 'hb') { f.hb = m; this.guard(); return; }
+    if (m.type === 'hb') { f.hb = m; this.setLive(m.live); this.guard(); return; }
+    if (m.type === 'view-start') { f.viewEnd = Date.now() + (m.secs || 60) * 1000; return; }
+    if (m.type === 'view-denied') { this.closeView(false); this.seeMsg(VIEW_DENIED[m.reason] || VIEW_DENIED.direct); return; }
     if (m.type === 'frame') {
       f.frame = m;
       const st = m.st || {};
@@ -134,7 +141,7 @@ export class FamilyPhone {
     if (m.type === 'hello') {
       // Said on the first link of a visit, and again when the guardian switches between guarding and the simulation.
       if (!f.linked || m.mode !== f.mode) this.add({ level: 'info', title: m.mode === 'sim' ? 'Linked to the simulated home' : `Linked to ${m.child}’s guardian`, body: m.mode === 'sim' ? 'Alerts here come from the simulation.' : '', at: Date.now() });
-      f.linked = true; f.mode = m.mode;
+      f.linked = true; f.mode = m.mode; this.setLive(m.live);
       return;
     }
     if (m.type === 'test') {
@@ -184,6 +191,7 @@ export class FamilyPhone {
     $('#faAgo').textContent = '';
     $('#faTitle').textContent = m.title; $('#faBody').textContent = m.body || '';
     $('#faGo').hidden = !act;
+    $('#faSee').hidden = !act || !f?.live;
     $('#faDismiss').hidden = false;
     $('#faDismiss').textContent = act ? 'Dismiss' : 'OK';
     $('#faDismiss').className = act ? 'btn ghost' : 'btn primary big';
@@ -208,7 +216,7 @@ export class FamilyPhone {
     el.className = 'fam-alert l-ack';
     $('#faWord').textContent = 'Going'; $('#faAgo').textContent = '';
     $('#faTitle').textContent = 'You’re going'; $('#faBody').textContent = 'The other phones were told.';
-    $('#faGo').hidden = true; $('#faDismiss').hidden = true;
+    $('#faGo').hidden = true; $('#faDismiss').hidden = true; $('#faSee').hidden = true;
     f.doneT = setTimeout(() => this.hide(), 2500);
   }
 
@@ -222,6 +230,49 @@ export class FamilyPhone {
     const f = this.f;
     if (!f) return;
     $('#famAlerts').innerHTML = f.alerts.map(a => `<li class="l-${esc(a.level)}"><span class="t">${new Date(a.at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><b>${esc(a.title)}</b>${a.body ? esc(a.body) : ''}</li>`).join('');
+  }
+
+  // ---- live view (FEATURES C7): only when the guardian allows it; 60 s, "+60 s" once, phone to phone.
+  setLive(on) {
+    const f = this.f;
+    if (!f) return;
+    f.live = !!on;
+    $('#famSee').hidden = !f.live;
+    $('#faSee').hidden = !f.live || $('#faGo').hidden;
+    if (!f.live) this.closeView(false);
+  }
+  seeMsg(text) { const el = $('#famSeeMsg'); el.textContent = text; el.hidden = !text; }
+  see() {
+    const f = this.f;
+    if (!f?.live) return;
+    this.seeMsg('');
+    if (!this.fc?.send({ type: 'view-req' })) { this.seeMsg('This phone has lost its link to the guardian.'); return; }
+    $('#famViewer').hidden = false; $('#fvMsg').hidden = false; $('#fvMsg').textContent = 'Connecting to the room';
+    $('#fvMore').hidden = false; $('#fvLeft').textContent = '';
+    f.viewEnd = null;
+    clearTimeout(f.viewWait); clearInterval(f.viewT);
+    // No picture in 12 s: most likely no direct route between the phones.
+    f.viewWait = setTimeout(() => { if (this.f === f && !f.viewing) { this.closeView(true); this.seeMsg(VIEW_DENIED.direct); } }, 12000);
+  }
+  onView(stream) {
+    const f = this.f;
+    if (!f) return;
+    f.viewing = true; clearTimeout(f.viewWait);
+    const v = $('#fvVideo');
+    v.srcObject = stream; v.play().catch(() => {});
+    $('#famViewer').hidden = false; $('#fvMsg').hidden = true;
+    f.viewEnd ??= Date.now() + 60000;
+    clearInterval(f.viewT);
+    const tick = () => { const s = Math.max(0, Math.ceil((f.viewEnd - Date.now()) / 1000)); $('#fvLeft').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    tick(); f.viewT = setInterval(tick, 500);
+  }
+  onViewEnd(reason) { this.closeView(false); if (reason) this.seeMsg(VIEW_DENIED[reason] || ''); }
+  closeView(tell) {
+    const f = this.f;
+    if (tell) this.fc?.endView();
+    if (f) { f.viewing = false; clearTimeout(f.viewWait); clearInterval(f.viewT); }
+    const v = $('#fvVideo'); v.srcObject = null;
+    $('#famViewer').hidden = true;
   }
 
   // The stick-figure view, drawn from the guardian's frames.
