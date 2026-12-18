@@ -118,6 +118,29 @@ export function drawProposals(ctx, vp, props) {
 
 function pt(vp, p) { return [X(vp, p.x), Y(vp, p.y)]; }
 
+// Thin bones and small joint dots, as a pose model's output is usually shown over a picture of the person.
+export function drawPoseLight(ctx, vp, pts, color) {
+  const ok = i => pts[i] && pts[i].v > 0.5;
+  const bones = (style, lw) => {
+    ctx.strokeStyle = style; ctx.lineWidth = lw;
+    for (const [a, b] of BONES) {
+      if (!ok(a) || !ok(b)) continue;
+      const A = pt(vp, pts[a]), B = pt(vp, pts[b]);
+      ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+    }
+  };
+  ctx.lineCap = 'round';
+  bones('rgba(11,12,14,0.35)', 3);
+  bones(color, 1.4);
+  for (const i of [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28]) {
+    if (!ok(i)) continue;
+    const p = pt(vp, pts[i]);
+    ctx.beginPath(); ctx.arc(p[0], p[1], 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = 'rgba(11,12,14,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+  }
+  ctx.lineCap = 'butt';
+}
+
 export function drawSkeleton(ctx, vp, pts, color, lw = 3, keyline = false) {
   const ok = i => pts[i] && pts[i].v > 0.5;
   // A dark keyline under the bones keeps a light skeleton readable on a bright camera frame.
@@ -140,11 +163,13 @@ export function drawSkeleton(ctx, vp, pts, color, lw = 3, keyline = false) {
   ctx.lineCap = 'butt';
 }
 
-export function drawPeople(ctx, vp, tracks, childName) {
+// light: a thin overlay, for when the people underneath are drawn (the 3D demo room).
+export function drawPeople(ctx, vp, tracks, childName, light = false) {
   for (const t of tracks) {
     if (!t.visible) continue;
     const child = t.role === 'child', col = child ? COLORS.child : COLORS.adult;
-    drawSkeleton(ctx, vp, t.person.pts, col, Math.max(child ? 3 : 2.5, vp.w / (child ? 340 : 400)), true);
+    if (light) drawPoseLight(ctx, vp, t.person.pts, child ? 'rgba(255,255,255,0.95)' : 'rgba(214,220,226,0.9)');
+    else drawSkeleton(ctx, vp, t.person.pts, col, Math.max(child ? 3 : 2.5, vp.w / (child ? 340 : 400)), true);
     const b = t.person.box;
     chip(ctx, X(vp, b.x0), Math.max(vp.y + 22, Y(vp, b.y0) - 6), child ? childName : 'Adult', child ? COLORS.text : COLORS.line2, child ? COLORS.ink : COLORS.text, 11);
   }

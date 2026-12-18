@@ -207,8 +207,8 @@ export class Sim {
     hooks?.caption?.(ph.cap, ph.id);
   }
 
-  // Projected joints of one actor: {u, v, d} per landmark (d = depth), or null behind the camera.
-  _points(a) {
+  // One actor's 33 joints in room metres [X, Y, Z] (X right, Y up, Z away from the camera).
+  _joints3(a) {
     const ph = a.gait / (STRIDE[a.pose] || 1) * Math.PI * 2;
     const k = a.blend * a.blend * (3 - 2 * a.blend);
     const J1 = joints(a.pose, ph), J0 = k < 1 ? joints(a.prevPose, ph) : null;
@@ -216,10 +216,19 @@ export class Sim {
     for (let i = 0; i < 33; i++) {
       let [lx, ly, lz] = J1[i];
       if (J0) { lx = J0[i][0] + (lx - J0[i][0]) * k; ly = J0[i][1] + (ly - J0[i][1]) * k; lz = J0[i][2] + (lz - J0[i][2]) * k; }
-      const p = this.proj(a.x + (lx * c + lz * s) * H, ly * H + a.lift, a.z + (-lx * s + lz * c) * H);
-      out.push(p ? { u: p.u, v: p.v, d: p.depth } : null);
+      out.push([a.x + (lx * c + lz * s) * H, ly * H + a.lift, a.z + (-lx * s + lz * c) * H]);
     }
     return out;
+  }
+
+  // Projected joints of one actor: {u, v, d} per landmark (d = depth), or null behind the camera.
+  _points(a) {
+    return this._joints3(a).map(([X, Y, Z]) => { const p = this.proj(X, Y, Z); return p ? { u: p.u, v: p.v, d: p.depth } : null; });
+  }
+
+  // The people for a 3D drawing of the room: joints in metres, for each visible actor.
+  bodies() {
+    return Object.values(this.actors).filter(a => a.visible).map(a => ({ id: a.id, child: a.id === 'child', H: a.H, J: this._joints3(a) }));
   }
 
   // 3D landmarks as the pose model reports them: metres in the camera's frame (x right, y down, z away), centred

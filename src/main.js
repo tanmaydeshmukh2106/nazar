@@ -27,6 +27,7 @@ import { thingOf } from './ui/teach.js';
 import { DoorWatch } from './perception/doors.js';
 import { overlaps, DOOR } from './hazardstate.js';
 import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
+import { loadRoom3D } from './ui/room3d.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -436,6 +437,10 @@ function startSim(id = '') {
   const sc = scenarioById(id || 'tour'), tour = sc.id === 'tour';
   A.scenario = sc; A.simLog = { events: [], statuses: new Set(), marks: {} };
   A.sim = new Sim(sc); A.aspect = A.sim.aspect;
+  // The furnished 3D room replaces the flat drawing once it has loaded.
+  A.room3d?.dispose(); A.room3d = null;
+  const my = A.session, sim = A.sim;
+  loadRoom3D(sim).then(r => { if (r && my === A.session && A.sim === sim) A.room3d = r; else r?.dispose(); });
   A.floor.setCamera(A.sim.cam, A.aspect, 'walk');
   A.engine.setUp(upVector(A.sim.cam.tiltDeg, A.sim.cam.rollDeg || 0));
   A.zones = A.sim.zones(); A.engine.setZones(A.zones);
@@ -847,7 +852,10 @@ function draw() {
   ctx.setTransform(A.dpr, 0, 0, A.dpr, 0, 0);
   ctx.fillStyle = '#05070a'; ctx.fillRect(0, 0, A.cssW, A.cssH);
   const vp = A.vp;
-  if (A.mode === 'sim') { A.sim.drawRoom(ctx, vp); A.sim.drawActors(ctx, vp); }
+  if (A.mode === 'sim') {
+    if (A.room3d) ctx.drawImage(A.room3d.render(vp, A.dpr), vp.x, vp.y, vp.w, vp.h);
+    else { A.sim.drawRoom(ctx, vp); A.sim.drawActors(ctx, vp); }
+  }
   else if (A.videoReady && !settings.privacy) ctx.drawImage(setup.frozen || A.video, vp.x, vp.y, vp.w, vp.h);
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
   const inSetup = A.mode === 'live' && setup.isOpen;
@@ -859,7 +867,7 @@ function draw() {
     if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
     D.drawFloorAids(ctx, vp, A.floor, A.snap);
   }
-  if (A.snap) D.drawPeople(ctx, vp, A.tracker.tracks, childName());
+  if (A.snap) D.drawPeople(ctx, vp, A.tracker.tracks, childName(), A.mode === 'sim' && !!A.room3d);
 }
 
 function toNorm(e, clampIt) {
@@ -1064,6 +1072,7 @@ function leaveMonitor() {
   A.running = false; cancelAnimationFrame(A.raf);
   setup.close();
   stopCamera();
+  A.room3d?.dispose(); A.room3d = null;
   A.camHealth?.stop();
   A.sensors?.stop();
   A.doors?.stop();
