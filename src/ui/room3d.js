@@ -9,10 +9,16 @@ const PHONE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)'
 let T = null, renderer = null, failed = false;
 
 // Resolves to a Room3D for this simulation, or null when 3D is not available.
+// A failed download is tried again once after 2 s, and again at the next start; only a WebGL failure is final.
 export async function loadRoom3D(sim) {
   if (failed) return null;
   try {
-    T ??= await import(THREE_URL);
+    T ??= await import(THREE_URL).catch(() => new Promise(r => setTimeout(r, 2000)).then(() => import(THREE_URL)));
+  } catch (e) {
+    console.warn('3D room could not load, using the flat drawing until the next start', e);
+    return null;
+  }
+  try {
     renderer ??= makeRenderer();
     return new Room3D(sim);
   } catch (e) {
