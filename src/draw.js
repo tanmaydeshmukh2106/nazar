@@ -43,19 +43,26 @@ export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
     const rgb = STATE_RGB[state] || STATE_RGB.watch;
     const x = X(vp, z.x0), y = Y(vp, z.y0), w = (z.x1 - z.x0) * vp.w, h = (z.y1 - z.y0) * vp.h;
     // The outline from tap to outline when there is one, else the box.
-    ctx.beginPath();
-    if (z.outline?.length > 2) { z.outline.forEach(([u, v], i) => (i ? ctx.lineTo(X(vp, u), Y(vp, v)) : ctx.moveTo(X(vp, u), Y(vp, v)))); ctx.closePath(); }
-    else ctx.rect(x, y, w, h);
-    ctx.fillStyle = `rgba(${rgb},${state === 'watch' ? 0.06 : state === 'notice' ? 0.16 : 0.24})`;
-    ctx.fill();
-    ctx.setLineDash(state === 'watch' ? [6, 5] : []);
-    ctx.strokeStyle = `rgba(${rgb},${state === 'watch' ? 0.75 : 1})`; ctx.lineWidth = state === 'watch' ? 1.5 : 2.5;
-    ctx.stroke();
-    ctx.setLineDash([]);
+    if (!(opts.quiet && state === 'watch')) {
+      ctx.beginPath();
+      if (z.outline?.length > 2) { z.outline.forEach(([u, v], i) => (i ? ctx.lineTo(X(vp, u), Y(vp, v)) : ctx.moveTo(X(vp, u), Y(vp, v)))); ctx.closePath(); }
+      else ctx.rect(x, y, w, h);
+      ctx.fillStyle = `rgba(${rgb},${state === 'watch' ? 0.06 : state === 'notice' ? 0.16 : 0.24})`;
+      ctx.fill();
+      ctx.setLineDash(state === 'watch' ? [6, 5] : []);
+      ctx.strokeStyle = `rgba(${rgb},${state === 'watch' ? 0.75 : 1})`; ctx.lineWidth = state === 'watch' ? 1.5 : 2.5;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     // The floor edge the risk engine measures to: the floor line of a wall item, else the bottom of the box.
+    // A dark keyline keeps it readable on a light floor.
     const L = z.floorLine || { x0: z.x0, y0: z.y1, x1: z.x1, y1: z.y1 };
-    ctx.strokeStyle = `rgba(${rgb},1)`; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(X(vp, L.x0), Y(vp, L.y0)); ctx.lineTo(X(vp, L.x1), Y(vp, L.y1)); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.lineCap = 'round';
+    for (const [style, lw] of [['rgba(11,12,14,0.55)', 7], [`rgba(${rgb},1)`, 4]]) {
+      ctx.strokeStyle = style; ctx.lineWidth = lw;
+      ctx.beginPath(); ctx.moveTo(X(vp, L.x0), Y(vp, L.y0)); ctx.lineTo(X(vp, L.x1), Y(vp, L.y1)); ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
     const label = z.label || HAZARDS[z.kind]?.label || 'Zone';
     let text = label;
     // A taught door's state: open, closed, or not sure (counted as open).
@@ -187,21 +194,35 @@ export function drawFloorAids(ctx, vp, floor, snap) {
       if (pts.every(Boolean)) {
         ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
         ctx.fillStyle = 'rgba(163,170,178,0.06)'; ctx.fill();
-        ctx.setLineDash([6, 6]); ctx.strokeStyle = 'rgba(163,170,178,0.7)'; ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]);
+        // Light dashes on a dark keyline read on a dark camera frame and on a light floor alike.
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(11,12,14,0.45)'; ctx.lineWidth = 3.5; ctx.stroke();
+        ctx.strokeStyle = 'rgba(214,220,226,0.9)'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.setLineDash([]);
       }
     }
     const c = snap.child;
     if (c.floor && c.speed > 0.08) {
       const a = toImg(c.floor.x, c.floor.z), b = toImg(c.floor.x + c.vel.x * 1.5, c.floor.z + c.vel.z * 1.5);
       if (a && b) {
-        ctx.strokeStyle = 'rgba(236,238,240,0.9)'; ctx.lineWidth = 2.5; ctx.setLineDash([2, 6]); ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'butt';
+        ctx.setLineDash([2, 6]); ctx.lineCap = 'round';
+        for (const [style, lw] of [['rgba(11,12,14,0.5)', 5], ['rgba(236,238,240,0.95)', 2.5]]) {
+          ctx.strokeStyle = style; ctx.lineWidth = lw;
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        }
+        ctx.setLineDash([]); ctx.lineCap = 'butt';
         const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        ctx.fillStyle = COLORS.text; ctx.beginPath();
+        ctx.beginPath();
         ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 11 * Math.cos(ang - 0.45), b[1] - 11 * Math.sin(ang - 0.45));
-        ctx.lineTo(b[0] - 11 * Math.cos(ang + 0.45), b[1] - 11 * Math.sin(ang + 0.45)); ctx.closePath(); ctx.fill();
+        ctx.lineTo(b[0] - 11 * Math.cos(ang + 0.45), b[1] - 11 * Math.sin(ang + 0.45)); ctx.closePath();
+        ctx.strokeStyle = 'rgba(11,12,14,0.5)'; ctx.lineWidth = 2.5; ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter';
+        ctx.fillStyle = COLORS.text; ctx.fill();
       }
-      if (a) { ctx.fillStyle = COLORS.text; ctx.beginPath(); ctx.ellipse(a[0], a[1], 7, 3.5, 0, 0, Math.PI * 2); ctx.fill(); }
+      if (a) {
+        ctx.beginPath(); ctx.ellipse(a[0], a[1], 7, 3.5, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(11,12,14,0.5)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = COLORS.text; ctx.fill();
+      }
     }
   }
 }

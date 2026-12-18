@@ -861,8 +861,10 @@ function draw() {
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
   const inSetup = A.mode === 'live' && setup.isOpen;
   // A taught door's state, or "cooking" on the stove while cooking is heard.
-  const noteOf = A.mode === 'live' ? z => z.kind === 'stove' ? (A.engine.listening && A.engine.cooking(clockNow()) ? 'cooking' : null) : A.doors?.stateOf(z.id, performance.now()) : null;
-  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: noteOf });
+  const noteOf = A.mode === 'live' ? z => z.kind === 'stove' ? (A.engine.listening && A.engine.cooking(clockNow()) ? 'cooking' : null) : A.doors?.stateOf(z.id, performance.now())
+    : z => A.sim?.door(z.id) || null;
+  // Over the 3D room a calm hazard shows only its floor edge and name; colour and outline come with risk.
+  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: noteOf, quiet: A.mode === 'sim' && !!A.room3d });
   if (inSetup) setup.draw(ctx, vp);
   else {
     if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
