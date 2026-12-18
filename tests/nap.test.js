@@ -35,3 +35,10 @@ test('off the bed with an adult: no voice change, and nap mode ends after 2 minu
   assert.equal(n.on, false); assert.equal(n.voiceOff, false);
   assert.deepEqual(types(n, 200000, { posture: 'sit' }), [], 'nothing while off');
 });
+
+test('off the bed with an adult in view but out of reach: the voice and the normal ladder come back', () => {
+  const n = new Nap(); n.set(true, 0);
+  types(n, 1000, { posture: 'walk', inBed: false, adultInView: true, adultInReach: false });
+  assert.deepEqual(types(n, 1000 + NAP.leftMs, { posture: 'walk', inBed: false, adultInView: true, adultInReach: false }), ['nap-left']);
+  assert.equal(n.voiceOff, false);
+});

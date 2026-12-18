@@ -171,7 +171,7 @@ export class Engine {
     this._sos(now, child);
     this._fall(now, child, posture);
     this._exit(now, child, adults, posture, nearD);
-    this._nap(now, child, adults, posture, nearD);
+    this._nap(now, child, posture, nearD);
     const al = this.alone.step(now, { childSeen: !!child, adultInView: adults.length > 0 || now < this.sup.hereUntil, paused: this.nap.voiceOff });
     if (al) this.emit({ ...al, now });
     this._climb(now, child, posture, nearD);
@@ -281,14 +281,14 @@ export class Engine {
   }
 
   // Nap mode (FEATURES B14): in bed when the hips are over the bed and the child is lying, sitting or raised on it.
-  _nap(now, child, adults, posture, nearD) {
+  _nap(now, child, posture, nearD) {
     if (!this.nap.on) return;
     const beds = this.zones.filter(z => z.kind === 'bed'), hip = child?.person.hip;
     const bed = hip && beds.find(z => hip.x >= z.x0 && hip.x <= z.x1 && hip.y >= z.y0 && hip.y <= z.y1);
     const raised = (this.posture.liftM ?? 0) >= 0.2;
     const inBed = !!bed && (posture === 'lying' || posture === 'sit' || posture === 'crawl' || raised);
     const ins = { seen: !!child, posture, inBed, standing: inBed && raised && posture !== 'sit' && posture !== 'lying',
-      edgeD: bed ? this.zs.get(bed.id)?.dFloor ?? Infinity : Infinity, adultInView: adults.length > 0, adultInReach: nearD <= CFG.reach.adultReachM };
+      edgeD: bed ? this.zs.get(bed.id)?.dFloor ?? Infinity : Infinity, adultInReach: nearD <= CFG.reach.adultReachM };
     const z = bed || beds[0] || null;
     for (const e of this.nap.step(now, ins)) this.emit({ ...e, zone: z, label: z ? labelOf(z) : 'Bed', now });
   }

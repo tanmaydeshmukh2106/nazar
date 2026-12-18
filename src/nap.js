@@ -1,7 +1,8 @@
 // Nap mode (FEATURES B14). While the child sleeps on a bed (or the nap spot), the voice in the room stays off so it
 // does not wake them. Sitting up for 3 s: "waking up" to the phones at home. Standing on the bed, or sitting within
-// 0.25 m of its edge: "near the edge" (at most once a minute). Off the bed with no adult in view: the voice comes back
-// on and the normal ladder runs. Off the bed with an adult in reach for 2 minutes: nap mode ends. Pure.
+// 0.25 m of its edge: "near the edge" (at most once a minute). Off the bed with no adult in reach (one who is only in
+// view cannot step in): the voice comes back on and the normal ladder runs. Off the bed with an adult in reach for
+// 2 minutes: nap mode ends. Pure.
 export const NAP = { wakeMs: 3000, edgeM: 0.25, edgeEveryMs: 60000, offAfterMs: 120000, leftMs: 1500 };
 
 export class Nap {
@@ -14,7 +15,7 @@ export class Nap {
   minutes(now) { return this.since == null ? 0 : Math.floor((now - this.since) / 60000); }
 
   // posture: the posture label; inBed: the child is on the bed; standing: upright on it; edgeD: metres to its edge.
-  step(now, { seen, posture, inBed, standing, edgeD = Infinity, adultInView, adultInReach }) {
+  step(now, { seen, posture, inBed, standing, edgeD = Infinity, adultInReach }) {
     const out = [];
     if (!this.on || !seen) return out;
     if (inBed) {
@@ -34,7 +35,7 @@ export class Nap {
     }
     // Off the bed only after 1.5 s, so a change of posture on the bed is not read as leaving it.
     this.outSince ??= now;
-    if (this.phase !== 'up' && !adultInView && now - this.outSince >= NAP.leftMs) { this.phase = 'up'; out.push({ type: 'nap-left' }); }
+    if (this.phase !== 'up' && !adultInReach && now - this.outSince >= NAP.leftMs) { this.phase = 'up'; out.push({ type: 'nap-left' }); }
     if (adultInReach) {
       this.withAdultSince ??= now;
       if (now - this.withAdultSince >= NAP.offAfterMs) { this.set(false, now); out.push({ type: 'nap-off' }); }
