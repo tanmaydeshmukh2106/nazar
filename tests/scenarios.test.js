@@ -76,6 +76,12 @@ test('main door: notice, voice, out of view, then every phone 10 s after the las
   assert.ok(log.statuses.has('Aaru may have gone out'));
 });
 
+test('a fall with no thud heard still raises the SOS, from the pose', () => {
+  const sc = scenarioById('fall');
+  const log = runScenario({ ...sc, phases: sc.phases.map(ph => ({ ...ph, sounds: [] })) });
+  assert.ok(log.events.some(e => e.type === 'sos'), `events: ${list(log)}`);
+});
+
 test('judge reads a run against the expectations', () => {
   const sc = { expect: [{ has: 'voice', kind: 'window', withinS: { mark: 'climb', s: 1 }, text: 'Voice for {name}' }, { none: ['sos'], text: 'No SOS' }] };
   const log = { events: [{ type: 'voice', kind: 'window', at: 5800 }], marks: { climb: 5000 }, statuses: new Set() };

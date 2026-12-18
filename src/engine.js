@@ -6,6 +6,9 @@ import { Supervision } from './supervision.js';
 import { whyOf, sentence, theName } from './explain.js';
 import { ExitWatch } from './exitwatch.js';
 import { Nap } from './nap.js';
+import { FallWatch } from './fall.js';
+
+const SOS_WHY = { thud: 'A thud, then no movement', fall: 'A fall, then no movement', both: 'A thud and a fall, then no movement' };
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -56,6 +59,7 @@ export class Engine {
     this.ack = null;
     this.climbEv = null;
     this.exits = new ExitWatch();
+    this.falls = new FallWatch(); this.climbSeen = -1e9;
     this.posture?.reset();
     this.sup?.reset();
   }
@@ -147,6 +151,7 @@ export class Engine {
       if (!top || RANK[s.state] > RANK[top.s.state] || (RANK[s.state] === RANK[top.s.state] && s.R > top.s.R)) top = { z, s };
     }
     this._sos(now, child);
+    this._fall(now, child, posture);
     this._exit(now, child, adults, posture, nearD);
     this._nap(now, child, adults, posture, nearD);
     this._climb(now, child, posture, nearD);
@@ -268,6 +273,20 @@ export class Engine {
     for (const e of this.nap.step(now, ins)) this.emit({ ...e, zone: z, label: z ? labelOf(z) : 'Bed', now });
   }
 
+  // A fall seen in the pose (FEATURES B8): SOS without a thud; with a thud as well, the reason says both.
+  _fall(now, child, posture) {
+    if (posture === 'climb') this.climbSeen = now;
+    const p = child?.person;
+    const ins = { seen: !!child, hipY: p?.hip?.y, bodyH: p?.h, at: child?.floor || null, posture, climbed: now - this.climbSeen < 2000 };
+    for (const e of this.falls.step(now, ins)) {
+      if (e.type === 'fall-check') { this.emit({ type: 'fall-check', now }); continue; }
+      if (now - this.snd.sosAt < 15000) continue;
+      const cause = now - this.snd.thudAt < 10000 ? 'both' : 'fall';
+      Object.assign(this.snd, { armed: false, sosAt: now, sosCause: cause });
+      this.emit({ type: 'sos', now, cause });
+    }
+  }
+
   _sos(now, child) {
     const so = this.snd;
     if (!so.armed) return;
@@ -283,7 +302,12 @@ export class Engine {
       for (const p of recent) m = Math.max(m, Math.hypot(p.x - recent[0].x, p.z - recent[0].z));
       still = m < CFG.sos.stillM;
     }
-    if (still) { so.armed = false; so.sosAt = now; this.emit({ type: 'sos', now }); }
+    if (still) {
+      const cause = now - this.falls.lastFallAt < 10000 ? 'both' : 'thud';
+      Object.assign(so, { armed: false, sosAt: now, sosCause: cause });
+      this.falls.clear();
+      this.emit({ type: 'sos', now, cause });
+    }
   }
 
   soundCue(group, label, now) {
@@ -355,7 +379,7 @@ export class Engine {
 
   _status(now, child, adults, top, nearD, shadow, waterLive, people, posture) {
     const name = this.profile.name || 'Your child';
-    if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `A thud, then no movement from ${name}. Every family phone alerted.` };
+    if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `${SOS_WHY[this.snd.sosCause] || SOS_WHY.thud} from ${name}. Every family phone alerted.` };
     if (this.nap.voiceOff && child) {
       const bed = this.zones.find(z => z.kind === 'bed'), where = theName(bed ? labelOf(bed) : 'Bed');
       if (this.nap.phase === 'edge' && now - this.nap.edgeAt < 10000) return { level: 'notice', title: `Near the edge of ${where}`, detail: `${name} is up at the edge. Phones at home alerted; the voice stays off.`, zoneId: bed?.id };

@@ -265,9 +265,10 @@ function onEngine(a) {
       const ev = A.recorder.begin({ kind: 'sos', label: 'Possible fall', level: 'sos', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: 'Every family phone alerted' });
       A.capture?.start(ev.id, a.now, { title: `SOS: check on ${name}`, level: 'sos' }); A.capture?.end(ev.id, a.now);
-      flash('sos', 'SOS', `A thud, then no movement from ${name}`);
+      const how = { fall: 'saw a fall', both: 'heard a thud and saw a fall' }[a.cause] || 'heard a thud';
+      flash('sos', 'SOS', `${{ fall: 'A fall', both: 'A thud and a fall' }[a.cause] || 'A thud'}, then no movement from ${name}`);
       voice.chime('sos');
-      sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: 'The guardian heard a thud, then saw no movement.', eventId: ev.id });
+      sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: `The guardian ${how}, then saw no movement.`, eventId: ev.id });
       break;
     }
     case 'sound': {
@@ -322,6 +323,10 @@ function onEngine(a) {
     case 'nap-off':
       feed('info', 'Nap mode ended: up with an adult for 2 minutes');
       A.host?.send(A.host.heartbeat());
+      break;
+    case 'fall-check':
+      feed('notice', `${name} came down fast from climbing`);
+      sendFamily({ level: 'notice', title: `Check on ${name}`, body: `${name} came down fast from climbing.` });
       break;
     case 'alarm': {
       const ev = A.recorder.begin({ kind: 'sound', label: a.text, level: 'escalate', aspect: A.aspect }, a.now, A.zones);
