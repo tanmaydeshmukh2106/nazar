@@ -133,6 +133,8 @@ export class FamilyPhone {
     if (!f || !m || typeof m !== 'object') return;
     if (m.type === 'hb') {
       f.hb = m; this.setLive(m.live); this.setRec(m.rec); this.guard();
+      // No frames come while guarding is paused, so the last headline ("Aaru is safe") would stay up.
+      if (m.health === 'held') this.status('notice', 'Guarding is paused', 'An adult paused the guardian phone for 10 minutes. It starts again by itself.');
       $('#famNapRow').hidden = !m.napAvail;
       // By link, not by name: two phones can share a name.
       this.watchingMe = !!m.watcherId && m.watcherId === this.fc?.peer?.id;
