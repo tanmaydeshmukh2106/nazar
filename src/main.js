@@ -32,6 +32,8 @@ import { GuardView } from './ui/guardview.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
+// Install and offline
+import { setupInstall } from './ui/install.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -1400,4 +1402,6 @@ function leaveMonitor() {
 const famPhone = new FamilyPhone({ settings, save, voice });
 function leaveFamily() { famPhone.leave(); }
 
+// Install and offline
+setupInstall();
 route();
