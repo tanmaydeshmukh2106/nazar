@@ -61,7 +61,7 @@ export class Bench {
 // Frames actually processed per second over the last `ms` (the governor only sets a target rate).
 export class Rate {
   constructor(ms = 3000) { this.ms = ms; this.t = []; }
-  add(now) { this.t.push(now); this.trim(now); }
+  add(now) { if (now < this.t[this.t.length - 1]) this.t = []; this.t.push(now); this.trim(now); }   // a clock that restarted
   trim(now) { while (this.t.length && now - this.t[0] > this.ms) this.t.shift(); }
   per(now) {
     this.trim(now);

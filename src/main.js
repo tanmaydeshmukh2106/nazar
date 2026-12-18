@@ -168,7 +168,7 @@ function loop(t) {
 
 function process(now) {
   A.frameStart = performance.now();
-  A.rate.add(A.frameStart);
+  A.rate.add(now);   // the demo room's own clock there, so a catch-up after a stall is not counted as speed
   let lists = [];
   if (A.mode === 'sim') lists = A.sim.landmarks();
   else { try { lists = A.vision.detect(A.video); A.lastFrameAt = performance.now(); } catch (e) { console.warn(e); return; } }
@@ -421,7 +421,7 @@ function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery, w = watcher();
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : held() ? 'held' : A.camHealth?.health.word || 'ok',
-    fps: Math.round(A.rate.per(performance.now())), tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off',
+    fps: Math.round(A.rate.per(clockNow())), tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off',
     nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: w?.name ?? null, watcherId: w?.peer ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
@@ -1119,7 +1119,7 @@ function healthData() {
   const now = performance.now(), g = A.governor, b = g?.battery, v = A.vision, sim = A.mode === 'sim';
   const now0 = perf.summary(), res = A.bench.result, src = res || now0, voiceS = now0.voice;
   const tiles = [
-    ['Frame rate', `${Math.round(A.rate.per(now))} fps`, g ? `Target ${Math.round(g.fps)}, ${TIER_TEXT[g.tier] || ''}` : ''],
+    ['Frame rate', `${Math.round(A.rate.per(clockNow()))} fps`, g ? `Target ${Math.round(g.fps)}, ${TIER_TEXT[g.tier] || ''}` : ''],
     ['Seen to voice', voiceS ? msText(voiceS.median) : 'No voice yet', voiceS ? `Median of ${voiceS.count}, p95 ${msText(voiceS.p95)}` : 'Measured each time Nazar speaks'],
     ['Uptime', uptimeText(now - A.startedAt), sim ? 'This demo run' : 'Since guarding started'],
     ['Restarts', String(A.restarts), 'Camera restarted by the watchdog'],
@@ -1172,7 +1172,7 @@ function projectorTick(st, snap) {
   const back = ev.filter(e => e.voice && /Stopped|Turned back/.test(e.outcome || '')).length;
   const s = perf.summary(), med = k => s[k]?.median || 0, ms = med('pose') + med('track') + med('risk');
   const msText = ms >= 1 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`;
-  const fps = Math.round(A.rate.per(performance.now()));
+  const fps = Math.round(A.rate.per(clockNow()));
   projector.update({
     st, R: snap?.top?.s?.R ?? 0, now: performance.now(),
     tiles: [[ev.length, 'near misses today'], [back, 'turned back by the voice'], [fmtMin(A.engine.stats.aloneMs / 60000), 'alone, no adult in reach']],
@@ -1204,7 +1204,7 @@ function guardScreen(st, snap) {
   if (!guardView.on) return;
   guardView.pauseItem(A.mode === 'live', held());
   const facts = [];
-  const fr = A.rate.per(performance.now());
+  const fr = A.rate.per(clockNow());
   if (fr) facts.push(`${Math.round(fr)} fps`);
   if (!$('#chipBattery').hidden) facts.push($('#chipBattery').textContent);
   const n = A.host?.count || 0;
