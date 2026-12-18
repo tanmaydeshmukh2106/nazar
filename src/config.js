@@ -52,7 +52,7 @@ export const CFG = {
   sound: { waterBoost: 0.3, waterHoldMs: 4000, gapMs: 1500 },
   sos: { watchMs: 8000, stillMs: 3000, stillM: 0.15 },
   replay: { preMs: 5000, postMs: 2500, maxMs: 20000 },
-  track: { matchDist: 0.22, lostMs: 1500, smooth: 0.45, velWindowMs: 800 },
+  track: { matchDist: 0.22, lostMs: 1500, smooth: 0.45, velWindowMs: 800, sizeWeight: 0.15 },
 };
 
 // YAMNet class names (each checked against the model's own label list) and when each group counts: the lowest

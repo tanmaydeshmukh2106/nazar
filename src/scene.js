@@ -65,11 +65,14 @@ export class Tracker {
 
   update(people, now, floor, aspect) {
     const tracks = this.tracks, pairs = [];
+    // Nearest hips first. When two people are close (a child lifted into an adult's arms), a big change in body size
+    // also counts against a pairing, so the child's track keeps the child's skeleton.
+    const size = p => Math.hypot((p.box.x1 - p.box.x0) * aspect, p.box.y1 - p.box.y0) || 1e-3;
     people.forEach((p, i) => tracks.forEach((t, j) => {
       const d = Math.hypot((p.hip.x - t.person.hip.x) * aspect, p.hip.y - t.person.hip.y);
-      if (d < CFG.track.matchDist) pairs.push({ i, j, d });
+      if (d < CFG.track.matchDist) pairs.push({ i, j, d, c: d + CFG.track.sizeWeight * Math.abs(Math.log(size(p) / size(t.person))) });
     }));
-    pairs.sort((a, b) => a.d - b.d);
+    pairs.sort((a, b) => a.c - b.c);
     const usedP = new Set(), usedT = new Set();
     for (const { i, j } of pairs) {
       if (usedP.has(i) || usedT.has(j)) continue;
