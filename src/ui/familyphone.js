@@ -22,7 +22,7 @@ export class FamilyPhone {
     $('#faDismiss').onclick = () => this.hide();
     $('#famNap').querySelectorAll('[data-v]').forEach(b => { b.onclick = () => this.fc?.send({ type: 'nap', on: b.dataset.v === 'on' }); });
     $('#famWatch').onclick = () => this.fc?.send({ type: 'watching', on: !this.watchingMe });
-    $('#faSee').onclick = () => this.see();
+    $('#faSee').onclick = () => { this.hide(); this.see(); };
     $('#famSee').onclick = () => this.see();
     $('#fvClose').onclick = () => this.closeView(true);
     $('#fvMore').onclick = () => { if (this.fc?.send({ type: 'view-more' })) $('#fvMore').hidden = true; };
