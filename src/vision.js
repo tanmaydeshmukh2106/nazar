@@ -75,10 +75,11 @@ export class Vision {
     try { this.det = await make('GPU'); this.detDelegate = 'GPU'; } catch { this.det = await make('CPU'); this.detDelegate = 'CPU'; }
   }
 
-  objects(video) {
+  // `src` is the live video or a still frame on a canvas.
+  objects(src) {
     if (!this.det) return [];
-    const r = this.det.detectForVideo(video, this.ts());
-    const W = video.videoWidth || 1, H = video.videoHeight || 1;
+    const r = this.det.detectForVideo(src, this.ts());
+    const W = src.videoWidth || src.width || 1, H = src.videoHeight || src.height || 1;
     return (r.detections || []).map(d => {
       const c = d.categories[0] || {}, b = d.boundingBox;
       return { label: c.categoryName, score: c.score, box: { x0: b.originX / W, y0: b.originY / H, x1: (b.originX + b.width) / W, y1: (b.originY + b.height) / H } };
