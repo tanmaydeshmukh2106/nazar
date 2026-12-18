@@ -504,6 +504,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 .fam-alert.banner .fa-band { margin: calc(-1 * var(--s3)) calc(-1 * var(--s4)) 0; padding: 6px var(--s4); }
 .fa-band .mono { text-transform: none; letter-spacing: 0; font-weight: 600; }
 .fa-card #faGo { min-height: 64px; font-size: 20px; }
+.fa-snap:not([hidden]) { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: 30vh; border-radius: var(--r-ctl); background: #0b0f14; }
 .fam-guard { display: flex; align-items: baseline; gap: var(--s2); margin: 0; font-size: 14px; color: var(--text-2); }
 .fam-guard .dot { width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; background: var(--text-3); transform: translateY(-1px); }
 .fam-guard.lvl-calm .dot { background: var(--calm); }

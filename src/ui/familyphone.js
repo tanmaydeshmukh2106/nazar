@@ -204,6 +204,10 @@ export class FamilyPhone {
     $('#faWord').textContent = ui?.word || 'Nazar';
     $('#faAgo').textContent = '';
     $('#faTitle').textContent = m.title; $('#faBody').textContent = m.body || '';
+    // The moment of the alert as stick figures (DESIGN 4.5), on the full-screen alerts only.
+    const still = $('#faSnap'), fr = f?.frame;
+    still.hidden = !(act && ui?.takeover && fr);
+    if (!still.hidden) paint(still, fr);   // at once: a phone in the background runs no animation frames
     $('#faGo').hidden = !act;
     $('#faSee').hidden = !act || !f?.live;
     $('#faDismiss').hidden = false;
@@ -352,28 +356,32 @@ export class FamilyPhone {
       const f = this.f;
       if (!f) return;
       f.raf = requestAnimationFrame(step);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
-      if (!W || !H) return;
-      if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-      const c = cv.getContext('2d');
-      c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c.fillStyle = '#0b0f14'; c.fillRect(0, 0, W, H);
-      const fr = f.frame;
-      if (!fr) { c.fillStyle = '#8592a0'; c.font = '14px Inter, system-ui, sans-serif'; c.fillText('Waiting for the guardian…', 14, 26); return; }
-      const vp = D.viewport(W, H, fr.a || 16 / 9);
-      c.fillStyle = '#10161d'; c.fillRect(vp.x, vp.y, vp.w, vp.h);
-      D.drawZones(c, vp, fr.zs, id => ({ state: fr.zs.find(z => z.id === id)?.s || 'watch', eta: Infinity }), { small: true });
-      for (const p of fr.people) {
-        const col = p.r === 'c' ? D.COLORS.child : D.COLORS.adult, pts = [];
-        for (let i = 0; i < FAMILY_JOINTS.length; i++) pts.push({ x: p.p[2 * i], y: p.p[2 * i + 1], ok: p.p[2 * i] >= 0 });
-        c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round';
-        for (const [a, b] of FAMILY_BONES) {
-          if (!pts[a].ok || !pts[b].ok) continue;
-          c.beginPath(); c.moveTo(vp.x + pts[a].x * vp.w, vp.y + pts[a].y * vp.h); c.lineTo(vp.x + pts[b].x * vp.w, vp.y + pts[b].y * vp.h); c.stroke();
-        }
-        if (pts[0].ok) { c.beginPath(); c.arc(vp.x + pts[0].x * vp.w, vp.y + pts[0].y * vp.h, 6, 0, Math.PI * 2); c.stroke(); }
-      }
+      paint(cv, f.frame);
     };
     step();
+  }
+}
+
+// One frame of stick figures and hazards onto a canvas: the live view, and the still in an alert.
+function paint(cv, fr) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.fillStyle = '#0b0f14'; c.fillRect(0, 0, W, H);
+  if (!fr) { c.fillStyle = '#8592a0'; c.font = '14px Inter, system-ui, sans-serif'; c.fillText('Waiting for the guardian…', 14, 26); return; }
+  const vp = D.viewport(W, H, fr.a || 16 / 9);
+  c.fillStyle = '#10161d'; c.fillRect(vp.x, vp.y, vp.w, vp.h);
+  D.drawZones(c, vp, fr.zs, id => ({ state: fr.zs.find(z => z.id === id)?.s || 'watch', eta: Infinity }), { small: true });
+  for (const p of fr.people) {
+    const col = p.r === 'c' ? D.COLORS.child : D.COLORS.adult, pts = [];
+    for (let i = 0; i < FAMILY_JOINTS.length; i++) pts.push({ x: p.p[2 * i], y: p.p[2 * i + 1], ok: p.p[2 * i] >= 0 });
+    c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round';
+    for (const [a, b] of FAMILY_BONES) {
+      if (!pts[a].ok || !pts[b].ok) continue;
+      c.beginPath(); c.moveTo(vp.x + pts[a].x * vp.w, vp.y + pts[a].y * vp.h); c.lineTo(vp.x + pts[b].x * vp.w, vp.y + pts[b].y * vp.h); c.stroke();
+    }
+    if (pts[0].ok) { c.beginPath(); c.arc(vp.x + pts[0].x * vp.w, vp.y + pts[0].y * vp.h, 6, 0, Math.PI * 2); c.stroke(); }
   }
 }
