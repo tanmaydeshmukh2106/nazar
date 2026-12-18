@@ -31,7 +31,7 @@ import { loadRoom3D } from './ui/room3d.js';
 import { GuardView } from './ui/guardview.js';
 import { HealthView } from './ui/healthview.js';
 import { ProjectorView } from './ui/projector.js';
-import { perf, Bench, uptimeText } from './perf.js';
+import { perf, Bench, Rate, uptimeText } from './perf.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
@@ -65,7 +65,7 @@ const A = {
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
   tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
-  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(),
+  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(),
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
 const canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -109,7 +109,7 @@ function initPipeline() {
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
     lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 },
-    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench() });
+    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate() });
   perf.clear();
 }
 
@@ -167,6 +167,7 @@ function loop(t) {
 
 function process(now) {
   A.frameStart = performance.now();
+  A.rate.add(A.frameStart);
   let lists = [];
   if (A.mode === 'sim') lists = A.sim.landmarks();
   else { try { lists = A.vision.detect(A.video); A.lastFrameAt = performance.now(); } catch (e) { console.warn(e); return; } }
@@ -415,7 +416,7 @@ function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery, w = watcher();
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : held() ? 'held' : A.camHealth?.health.word || 'ok',
-    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off',
+    fps: Math.round(A.rate.per(performance.now())), tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off',
     nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: w?.name ?? null, watcherId: w?.peer ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
@@ -1113,7 +1114,7 @@ function healthData() {
   const now = performance.now(), g = A.governor, b = g?.battery, v = A.vision, sim = A.mode === 'sim';
   const now0 = perf.summary(), res = A.bench.result, src = res || now0, voiceS = now0.voice;
   const tiles = [
-    ['Frame rate', g?.fps ? `${Math.round(g.fps)} fps` : 'Starting', TIER_TEXT[g?.tier] || ''],
+    ['Frame rate', `${Math.round(A.rate.per(now))} fps`, g ? `Target ${Math.round(g.fps)}, ${TIER_TEXT[g.tier] || ''}` : ''],
     ['Seen to voice', voiceS ? msText(voiceS.median) : 'No voice yet', voiceS ? `Median of ${voiceS.count}, p95 ${msText(voiceS.p95)}` : 'Measured each time Nazar speaks'],
     ['Uptime', uptimeText(now - A.startedAt), sim ? 'This demo run' : 'Since guarding started'],
     ['Restarts', String(A.restarts), 'Camera restarted by the watchdog'],
@@ -1165,7 +1166,7 @@ function projectorTick(st, snap) {
   const back = ev.filter(e => e.voice && /Stopped|Turned back/.test(e.outcome || '')).length;
   const s = perf.summary(), med = k => s[k]?.median || 0, ms = med('pose') + med('track') + med('risk');
   const msText = ms >= 1 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`;
-  const fps = Math.round(A.governor?.fps || 0);
+  const fps = Math.round(A.rate.per(performance.now()));
   projector.update({
     st, R: snap?.top?.s?.R ?? 0, now: performance.now(),
     tiles: [[ev.length, 'near misses today'], [back, 'turned back by the voice'], [fmtMin(A.engine.stats.aloneMs / 60000), 'alone, no adult in reach']],
@@ -1197,7 +1198,8 @@ function guardScreen(st, snap) {
   if (!guardView.on) return;
   guardView.pauseItem(A.mode === 'live', held());
   const facts = [];
-  if (A.governor?.fps) facts.push(`${Math.round(A.governor.fps)} fps`);
+  const fr = A.rate.per(performance.now());
+  if (fr) facts.push(`${Math.round(fr)} fps`);
   if (!$('#chipBattery').hidden) facts.push($('#chipBattery').textContent);
   const n = A.host?.count || 0;
   facts.push(A.mode === 'sim' ? 'Mum’s phone linked' : n ? `${n} family ${n === 1 ? 'phone' : 'phones'}` : 'No family phone yet');

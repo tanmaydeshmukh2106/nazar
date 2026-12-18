@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Samples, Perf, uptimeText, Bench } from '../src/perf.js';
+import { Samples, Perf, uptimeText, Bench, Rate } from '../src/perf.js';
 
 test('median and p95 are nearest-rank times that happened', () => {
   const s = new Samples();
@@ -44,4 +44,11 @@ test('a benchmark runs for its time, then keeps its result once', () => {
   assert.equal(b.result, 'r');
   assert.equal(b.tick(12000, () => 'z'), false);
   assert.ok(!b.running(12000));
+});
+
+test('the frame rate is measured from processed frames, and falls to 0 when they stop', () => {
+  const r = new Rate(3000);
+  for (let t = 0; t <= 3000; t += 100) r.add(t);
+  assert.ok(Math.abs(r.per(3000) - 10) < 0.01);
+  assert.equal(r.per(7000), 0);
 });

@@ -54,3 +54,15 @@ export class Bench {
     this.result = take(); return true;
   }
 }
+
+// Frames actually processed per second over the last `ms` (the governor only sets a target rate).
+export class Rate {
+  constructor(ms = 3000) { this.ms = ms; this.t = []; }
+  add(now) { this.t.push(now); this.trim(now); }
+  trim(now) { while (this.t.length && now - this.t[0] > this.ms) this.t.shift(); }
+  per(now) {
+    this.trim(now);
+    const n = this.t.length;
+    return n < 2 ? 0 : (n - 1) * 1000 / Math.max(1, this.t[n - 1] - this.t[0]);
+  }
+}
