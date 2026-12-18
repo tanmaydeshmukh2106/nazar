@@ -28,7 +28,7 @@ function makeRenderer() {
   r.toneMapping = T.ACESFilmicToneMapping;
   r.toneMappingExposure = 1.0;
   r.shadowMap.enabled = true;
-  r.shadowMap.type = T.PCFSoftShadowMap;
+  r.shadowMap.type = T.PCFShadowMap;
   return r;
 }
 
