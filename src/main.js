@@ -121,6 +121,7 @@ function setMode(mode) {
   $('#viewWrap').classList.toggle('sim', mode === 'sim');
   $('#monMode').textContent = mode === 'sim' ? 'Simulation' : 'Guarding';
   $('#caption').hidden = mode !== 'sim';
+  $('#gvLive').hidden = mode !== 'live';   // the way back to the guarding screen after "Show camera"
   $('#summary').hidden = true; $('#gate').hidden = true; $('#hint').hidden = true;
   $('#toasts').innerHTML = ''; $('#flash').className = 'flash';
   setup.close(); $('#pane-setup').hidden = true; $('#tabs').hidden = false;
@@ -1082,6 +1083,7 @@ const guardView = new GuardView({
   onStop: () => { guardView.show(false); location.hash = '#/'; },
 });
 $('#gvBtn').onclick = () => guardView.show(true);
+$('#gvLive').onclick = () => { if (!setup.isOpen) guardView.show(true); };
 // Pause for 10 minutes (bath time, a parent playing on the floor): live rooms only. The family is told both ways,
 // and guarding starts again by itself.
 const HOLD_MS = 10 * 60000;
