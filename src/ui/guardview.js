@@ -6,6 +6,7 @@ const SHAPES = {
   notice: '<path d="M12 3.5 21 19.5H3z"/>',
   voice: '<path d="M8.3 3h7.4L21 8.3v7.4L15.7 21H8.3L3 15.7V8.3z"/>',
 };
+const MOON = '<path d="M20 14.6A8.2 8.2 0 0 1 9.4 4 8.2 8.2 0 1 0 20 14.6z"/>';
 const shapeOf = lvl => SHAPES[lvl === 'notice' ? 'notice' : ['voice', 'escalate', 'sos'].includes(lvl) ? 'voice' : 'watch'];
 const FLOOD = { voice: 'Ruko!', escalate: 'Nobody has answered', sos: 'SOS' };
 const DIM_MS = 30000, PRESS_MS = 600;
@@ -39,18 +40,21 @@ export class GuardView {
   menu(open) { this.$('.gv-sheet').hidden = !open; }
   wake() { this.lastAlertAt = Date.now(); this.el.classList.remove('dim'); }
 
-  // st: { level, title, detail }; facts: short strings; hazard: the hazard's name during an alert.
-  update(st, facts, hazard) {
+  // st: { level, title, detail }; facts: short strings; hazard: the hazard's name during an alert; napMin: minutes
+  // asleep in nap mode (DESIGN 4.5: the word becomes "Asleep", a moon replaces the shape, the screen dims to 15 %).
+  update(st, facts, hazard, napMin = null) {
     if (!this.on) return;
     const now = Date.now(), lvl = st.level || 'idle';
     if (FLOOD[lvl] || lvl === 'notice') this.lastAlertAt = now;
     this.el.classList.toggle('dim', now - this.lastAlertAt > DIM_MS);
-    const key = lvl + st.title + st.detail + facts.join('|') + hazard;
+    const asleep = napMin != null && (lvl === 'calm' || lvl === 'watch');
+    this.el.classList.toggle('asleep', asleep);
+    const key = lvl + st.title + st.detail + facts.join('|') + hazard + napMin;
     if (key === this.key) return;
     this.key = key;
     this.el.className = this.el.className.replace(/\blvl-\S+/g, '').trim() + ' lvl-' + lvl;
-    this.$('.gv-mid .gv-shape').innerHTML = shapeOf(lvl);
-    this.$('.gv-word').textContent = lvl === 'calm' || lvl === 'watch' || lvl === 'idle' ? (st.title || 'Watching') : st.title;
+    this.$('.gv-mid .gv-shape').innerHTML = asleep ? MOON : shapeOf(lvl);
+    this.$('.gv-word').textContent = asleep ? `Asleep, ${napMin} min` : st.title || 'Watching';
     this.$('.gv-line').textContent = st.detail || '';
     this.$('.gv-facts').innerHTML = facts.map(f => `<li>${f.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])}</li>`).join('');
     this.flood(FLOOD[lvl] && now - this.hereAt > 10000 ? { lvl, hazard, line: st.detail } : null);

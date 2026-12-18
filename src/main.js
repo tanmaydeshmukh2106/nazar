@@ -1069,7 +1069,9 @@ function guardScreen(st, snap) {
   const n = A.host?.count || 0;
   facts.push(A.mode === 'sim' ? 'Mum’s phone linked' : n ? `${n} family ${n === 1 ? 'phone' : 'phones'}` : 'No family phone yet');
   for (const z of A.zones) { const note = zoneNote(z); if (note) facts.push(`${labelOf(z)} ${note}`); }
-  guardView.update(st, facts, snap?.top ? labelOf(snap.top.z) : '');
+  const nap = A.engine?.nap, napMin = nap?.on && nap.phase === 'asleep' ? nap.minutes(clockNow()) : null;
+  const line = napMin != null ? { ...st, detail: `Nap mode. The voice is off so it does not wake ${childName()}.` } : st;
+  guardView.update(line, facts, snap?.top ? labelOf(snap.top.z) : '', napMin);
 }
 
 let lastStatusKey = '';

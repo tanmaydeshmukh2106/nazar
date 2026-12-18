@@ -620,6 +620,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 .gv-facts { list-style: none; margin: 0; padding: var(--s3) var(--s4) var(--s4); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s5); font: 500 13px var(--mono); color: var(--text-3); border-top: 1px solid var(--line); }
 .gv-top, .gv-mid, .gv-facts { transition: opacity .8s; }
 .gv.dim .gv-top, .gv.dim .gv-mid, .gv.dim .gv-facts { opacity: .35; }
+.gv.dim.asleep .gv-top, .gv.dim.asleep .gv-mid, .gv.dim.asleep .gv-facts { opacity: .15; }
 .gv.lvl-notice .gv-mid .gv-shape, .gv.lvl-notice .gv-word { color: var(--notice); }
 .gv.lvl-voice .gv-mid .gv-shape, .gv.lvl-voice .gv-word { color: var(--voice); }
 .gv.lvl-escalate .gv-mid .gv-shape, .gv.lvl-escalate .gv-word, .gv.lvl-sos .gv-mid .gv-shape, .gv.lvl-sos .gv-word { color: var(--escalate); }
