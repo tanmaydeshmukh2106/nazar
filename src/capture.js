@@ -45,6 +45,11 @@ export class Capture {
     if (this.mode === 'video') this.startVideo(c);
   }
   end(id, now) { const c = this.clips.get(id); if (c) { c.end(now); if (c.check(now)) this.finish(c); } }
+  // Called often: saves the clips whose 5 s after the alert have passed, even if no frame came since (privacy on,
+  // setup open, camera lost).
+  tick(now) { for (const c of [...this.clips.values()]) if (c.check(now)) this.finish(c); }
+  // Saves every open clip as it is: the demo ended, or the screen is left.
+  settle() { for (const c of [...this.clips.values()]) this.finish(c); }
 
   startVideo(c) {
     const type = VIDEO_TYPES.find(t => globalThis.MediaRecorder?.isTypeSupported?.(t));

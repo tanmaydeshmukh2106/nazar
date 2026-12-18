@@ -570,6 +570,7 @@ function pickScenario() {
 
 function endSim() {
   A.simEnded = true;
+  A.capture?.settle();   // the demo clock stops here, so clips waiting for their last 5 s are saved as they are
   const sc = A.scenario, tour = sc.id === 'tour';
   const ev = A.recorder.events.filter(e => e.kind === 'zone');
   const voiced = ev.filter(e => e.voice).length, stopped = ev.filter(e => /Stopped|Turned back/.test(e.outcome || '')).length;
@@ -1252,6 +1253,7 @@ function ui() {
   else st = snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' };
   setStatus(st);
   guardScreen(st, snap);
+  A.capture?.tick(clockNow());
   healthTick();
   projectorTick(st, snap);
   const hc = A.mode === 'live' ? A.camHealth?.health.list().find(c => c.level === 'notice') : null;
