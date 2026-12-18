@@ -385,7 +385,8 @@ async function renderPairBox(code, box = $('#pairBox'), big = false) {
 // A new code and key: phones paired with the old code can no longer join (for a lost phone).
 async function newPairCode(box, big) {
   if (!confirm('Make a new pairing code? Phones paired now are unlinked and need the new code.')) return;
-  A.host?.stop(); A.host = null;
+  // A link still starting belongs to the old code: forget it, so the next start uses the new one.
+  A.host?.stop(); A.host = null; A.hostStarting = null;
   settings.pair = null; pairing();
   renderPhones();
   try { await renderPairBox(await ensureHost(), box, big); } catch (e) { toast('Pairing is unavailable', String(e.message || e.type || e)); }
