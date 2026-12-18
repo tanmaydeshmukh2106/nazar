@@ -111,6 +111,7 @@ export class Engine {
       if (s.state !== 'watch' || s.pendingEnd != null) this.emit({ type: 'end', zone: z, s, label: labelOf(z), now, outcome: 'Guarding paused by an adult' });
       Object.assign(s, { state: 'watch', pendingEnd: null, activeSince: null, aboveSince: null, overVoice: 0 });
     }
+    if (this.climbEv) { const ev = this.climbEv; this.climbEv = null; this.emit({ type: 'climb-end', now, ev, outcome: 'Guarding paused by an adult' }); }
     this.exits = new ExitWatch(); this.falls = new FallWatch(); this.alone.reset();
     this.snd.armed = false;
     this.stats.aloneRun = 0; this.stats.last = null;

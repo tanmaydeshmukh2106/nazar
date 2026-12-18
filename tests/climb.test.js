@@ -142,3 +142,15 @@ test('pausing ends the open alert, and a sighting at the open main door from bef
   assert.equal(paused.end, 'Guarding paused by an adult');
   assert.equal(paused.gone, false);
 });
+
+test('pausing ends an open climbing alert, and a climb after the pause is a new notice', () => {
+  const r = room();
+  r.play(1.5, () => ({ child: { x: 0.2, z: 2.6 } }));
+  r.play(1.5, () => ({ child: { x: 0.2, z: 2.6, lift: 0.45 } }));
+  assert.deepEqual(types(r.events), ['climb']);
+  r.engine.pause(r.at());
+  assert.deepEqual(types(r.events), ['climb', 'climb-end']);
+  assert.equal(r.events[1].outcome, 'Guarding paused by an adult');
+  r.play(1.5, () => ({ child: { x: 0.2, z: 2.6, lift: 0.45 } }));
+  assert.deepEqual(types(r.events), ['climb', 'climb-end', 'climb']);
+});
