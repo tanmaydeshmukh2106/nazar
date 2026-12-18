@@ -366,7 +366,8 @@ function speakAlert(zoneId) {
   const text = spokenCall(live ? settings : { ...settings, name: childName(), sayName: '' });
   const t0 = A.frameStart || performance.now(), at = performance.now();
   const r = voice.call({ text, lang: settings.lang, clips });
-  r.started.then(ts => { if (ts) { A.latency = ts - t0 + (live ? A.timings.pose : 0); perf.add('voice', A.latency); } });
+  // From the start of the frame that raised the alert (before the pose model ran) to the first sound.
+  r.started.then(ts => { if (ts) { A.latency = ts - t0; perf.add('voice', A.latency); } });
   voice.vibrate([250, 120, 250]);
   if (!settings.rhyme) return;
   r.ended.then(() => sleep(Math.max(0, 2000 - (performance.now() - at)))).then(() => {
