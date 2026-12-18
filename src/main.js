@@ -116,7 +116,8 @@ function initPipeline() {
 function setMode(mode) {
   A.mode = mode;
   A.capture?.flush();
-  A.capture = new Capture({ mode: recMode(), persist: mode === 'live', stream: () => pictureStream(REC.videoW, REC.videoH, 15), onError: recFailed });
+  const cap = new Capture({ mode: recMode(), persist: mode === 'live', stream: () => pictureStream(REC.videoW, REC.videoH, 15), onError: () => recFailed(cap) });
+  A.capture = cap;
   $('#viewWrap').classList.toggle('sim', mode === 'sim');
   $('#monMode').textContent = mode === 'sim' ? 'Simulation' : 'Guarding';
   $('#caption').hidden = mode !== 'sim';
@@ -413,7 +414,7 @@ function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : held() ? 'held' : A.camHealth?.health.word || 'ok',
-    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: recMode() !== 'off',
+    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off',
     nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: watcher()?.name ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
@@ -426,7 +427,7 @@ function ensureHost() {
   const my = A.session, host = new FamilyHost();
   A.host = host;
   const starting = host.start({
-    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode, live: !!settings.liveView, rec: recMode() !== 'off' }); },
+    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off' }); },
     onLeave: c => feed('info', `${c.name}’s phone left`),
     onMessage: (m, c) => {
       if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow());
@@ -1473,8 +1474,10 @@ function setNap(on, by) {
 $('#napSwitch').onchange = e => setNap(e.target.checked, '');
 // "3 recordings, 1.2 MB" on the Settings card.
 function showRecSize() { A.capture?.list().then(l => { const x = $('#stRecSize'); if (x) x.textContent = storageLine(l); }); }
-function recFailed() {
-  A.capture?.setMode('off');
+function recFailed(cap) {
+  cap.setMode('off');
+  if (cap !== A.capture) return;
+  A.host?.send(A.host.heartbeat());
   if (!A.recWarned) { A.recWarned = true; toast('Recordings are off', 'This browser is not keeping data, so recordings cannot be saved.'); }
 }
 function startView(c) {
