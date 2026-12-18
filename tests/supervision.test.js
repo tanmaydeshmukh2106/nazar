@@ -81,3 +81,11 @@ test('the distraction is named in the notice and in the watching status', () => 
   eng.reset();
   assert.equal(eng.sup.distracted(5000), false);
 });
+
+test('"I\'m here" on the guardian phone counts as supervision for 60 s', () => {
+  const s = new Supervision();
+  s.here(1000);
+  const j = s.judge(30000, Infinity, 2, 'crawl');
+  assert.equal(j.supervised, true); assert.equal(j.reason, 'here');
+  assert.equal(s.judge(61001, Infinity, 2, 'crawl').supervised, false);
+});

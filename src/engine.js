@@ -100,6 +100,7 @@ export class Engine {
   stoveIdle(now) { return this.listening && now - this.listenSince > CFG.stove.cookingMs && !this.cooking(now); }
   state(id) { return this.zs.get(id); }
   setNap(on, now = this.now) { this.nap.set(on, now); }
+  here(now) { this.sup.here(now); }
   // After the voice: true while the child has not turned back and the hazard is still at the voice level.
   stillGoing(id) { const s = this.zs.get(id); return !!s && s.voiced && !s.turnedBack && s.state === 'voice'; }
 
@@ -411,7 +412,7 @@ export class Engine {
     if (child && this.sup.distracted(now)) return { level: 'watch', title: 'Watching more closely', detail: `${this.sup.cause} heard. Watching more closely for ${this.sup.leftS(now)} s.` };
     if (child) {
       const withAdult = nearD <= CFG.reach.adultReachM;
-      return { level: 'watch', title: 'Watching', detail: withAdult ? `${name} is with an adult.` : adults.length && isFinite(nearD) ? `${name} is in view. Nearest adult ${nearD.toFixed(1)} m away.` : `${name} is in view, with no adult nearby.` };
+      return { level: 'watch', title: 'Watching', detail: withAdult ? `${name} is with an adult.` : now < this.sup.hereUntil ? `An adult said they are here. ${name} is in view.` : adults.length && isFinite(nearD) ? `${name} is in view. Nearest adult ${nearD.toFixed(1)} m away.` : `${name} is in view, with no adult nearby.` };
     }
     if (people) return { level: 'watch', title: 'Watching', detail: 'Looking for the child among the people in view.' };
     return { level: 'idle', title: 'Watching', detail: 'The room is empty.' };

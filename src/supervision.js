@@ -9,11 +9,14 @@ export const SUP = {
   distractReachM: 1.0, // an adult this close still counts while distracted (1.5 m otherwise)
   distractReactS: 1.5, // added to the adult's reaction time while distracted
   distractG: 0.4,      // G while supervised but distracted (0.15 otherwise)
+  hereMs: 60000,       // an adult tapped "I'm here" on the guardian phone: supervised this long
 };
 
 export class Supervision {
-  constructor() { this.until = -Infinity; this.cause = null; }
-  reset() { this.until = -Infinity; this.cause = null; }
+  constructor() { this.reset(); }
+  reset() { this.until = -Infinity; this.cause = null; this.hereUntil = -Infinity; }
+  // An adult tapped "I'm here" on the guardian phone, which stands in the room with the child.
+  here(now) { this.hereUntil = now + SUP.hereMs; }
 
   // A distraction sound was heard: `cause` is what to call it ("Doorbell").
   distract(now, cause) { this.until = now + SUP.distractMs; this.cause = cause || 'A distraction'; }
@@ -28,6 +31,7 @@ export class Supervision {
   judge(now, nearD, eta, posture, calm = false) {
     const R = CFG.reach, distracted = !calm && this.distracted(now);
     if (posture === 'carried') return { supervised: true, reason: 'carried', G: 0, distracted };
+    if (now < this.hereUntil) return { supervised: true, reason: 'here', G: R.supervisedG, distracted };
     const reach = distracted ? SUP.distractReachM : R.adultReachM;
     const react = R.adultReactS + (distracted ? SUP.distractReactS : 0);
     let reason = '';

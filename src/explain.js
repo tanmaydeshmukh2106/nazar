@@ -50,6 +50,7 @@ export function sentence(why, name = 'Your child') {
   // The adults.
   const a = why.adult;
   if (why.supReason === 'carried') out.push(`${name} is in an adult's arms.`);
+  else if (why.supReason === 'here') out.push('An adult said they are here, on this phone.');
   else if (a && why.distraction) out.push(`An adult is ${m(a.distM)} away, but may be distracted (${why.distraction.toLowerCase()} heard).`);
   else if (a && why.supReason === 'reach') out.push(`An adult is ${m(a.distM)} away and can step in.`);
   else if (a && why.supReason === 'intercept') out.push(`An adult ${m(a.distM)} away can get there first.`);
