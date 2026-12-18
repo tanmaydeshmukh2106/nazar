@@ -28,6 +28,7 @@ import { DoorWatch } from './perception/doors.js';
 import { overlaps, DOOR } from './hazardstate.js';
 import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
 import { loadRoom3D } from './ui/room3d.js';
+import { GuardView } from './ui/guardview.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
@@ -1014,10 +1015,8 @@ function draw() {
   if (A.capture && (A.mode === 'sim' || (A.videoReady && !settings.privacy && !setup.isOpen))) A.capture.frame(clockNow(), canvas, vp.x * A.dpr, vp.y * A.dpr, vp.w * A.dpr, vp.h * A.dpr);
   const inSetup = A.mode === 'live' && setup.isOpen;
   // A taught door's state, or "cooking" on the stove while cooking is heard.
-  const noteOf = A.mode === 'live' ? z => z.kind === 'stove' ? (A.engine.listening && A.engine.cooking(clockNow()) ? 'cooking' : null) : A.doors?.stateOf(z.id, performance.now())
-    : z => A.sim?.door(z.id) || null;
   // Over the 3D room a calm hazard shows only its floor edge and name; colour and outline come with risk.
-  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: noteOf, quiet: A.mode === 'sim' && !!A.room3d });
+  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: zoneNote, quiet: A.mode === 'sim' && !!A.room3d });
   if (inSetup) setup.draw(ctx, vp);
   else {
     if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
@@ -1042,6 +1041,36 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointermove', e => { if (setup.isOpen) setup.pointerMove(toNorm(e, true)); });
 canvas.addEventListener('pointerup', () => { if (setup.isOpen) setup.pointerUp(); });
+
+// A hazard's state for its label: a door open or closed, the stove cooking.
+function zoneNote(z) {
+  if (A.mode !== 'live') return A.sim?.door(z.id) || null;
+  return z.kind === 'stove' ? (A.engine.listening && A.engine.cooking(clockNow()) ? 'cooking' : null) : A.doors?.stateOf(z.id, performance.now());
+}
+
+// The guarding screen (DESIGN 4.3, 4.4): shown once guarding starts on a real room; the demo room can open it.
+const guardView = new GuardView({
+  onHere: () => {
+    A.engine?.here(clockNow());
+    feed('ack', 'An adult in the room said they are here');
+    sendFamily({ level: 'ack', title: `An adult is with ${childName()}`, body: 'Someone tapped “I’m here” on the guardian phone.' });
+  },
+  onCamera: () => guardView.show(false),
+  onSetup: () => { guardView.show(false); if (A.mode === 'live') setup.open(); },
+  onStop: () => { guardView.show(false); location.hash = '#/'; },
+});
+$('#gvBtn').onclick = () => guardView.show(true);
+function guardScreen(st, snap) {
+  if (A.mode === 'live' && !setup.isOpen && !A.gvShown) { A.gvShown = true; guardView.show(true); }
+  if (!guardView.on) return;
+  const facts = [];
+  if (A.governor?.fps) facts.push(`${Math.round(A.governor.fps)} fps`);
+  if (!$('#chipBattery').hidden) facts.push($('#chipBattery').textContent);
+  const n = A.host?.count || 0;
+  facts.push(A.mode === 'sim' ? 'Mum’s phone linked' : n ? `${n} family ${n === 1 ? 'phone' : 'phones'}` : 'No family phone yet');
+  for (const z of A.zones) { const note = zoneNote(z); if (note) facts.push(`${labelOf(z)} ${note}`); }
+  guardView.update(st, facts, snap?.top ? labelOf(snap.top.z) : '');
+}
 
 let lastStatusKey = '';
 function setStatus(st) {
@@ -1083,9 +1112,12 @@ function gate(title, text, buttons = [], busy = false) {
 
 function ui() {
   const snap = A.snap, g = A.governor;
-  if (A.mode === 'live' && setup.isOpen) setStatus({ level: 'idle', title: 'Setting up', detail: 'Guarding starts when setup is done.' });
-  else if (A.mode === 'live' && A.camHealth && !A.camHealth.health.seeing) { const c = A.camHealth.health.list()[0]; setStatus({ level: 'escalate', title: c.title, detail: c.detail }); }
-  else setStatus(snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' });
+  let st;
+  if (A.mode === 'live' && setup.isOpen) st = { level: 'idle', title: 'Setting up', detail: 'Guarding starts when setup is done.' };
+  else if (A.mode === 'live' && A.camHealth && !A.camHealth.health.seeing) { const c = A.camHealth.health.list()[0]; st = { level: 'escalate', title: c.title, detail: c.detail }; }
+  else st = snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' };
+  setStatus(st);
+  guardScreen(st, snap);
   const hc = A.mode === 'live' ? A.camHealth?.health.list().find(c => c.level === 'notice') : null;
   $('#chipHealth').hidden = !hc;
   if (hc) { $('#chipHealth').textContent = hc.title; $('#chipHealth').className = 'chip st-notice'; }
@@ -1342,6 +1374,7 @@ function showViewing() {
 
 // ---------------------------------------------------------------- leaving
 function leaveMonitor() {
+  guardView.show(false); A.gvShown = false;
   A.running = false; cancelAnimationFrame(A.raf);
   for (const id of [...views.keys()]) stopView(id);
   A.capture?.flush(); A.capture = null;
