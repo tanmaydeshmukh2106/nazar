@@ -49,12 +49,14 @@ export class GuardView {
     if (text) this.wake();
   }
 
-  // st: { level, title, detail }; facts: short strings; hazard: the hazard's name during an alert; napMin: minutes
-  // asleep in nap mode (DESIGN 4.5: the word becomes "Asleep", a moon replaces the shape, the screen dims to 15 %).
+  // st: { level, title, detail, cam }; facts: short strings; hazard: the hazard's name during an alert; napMin:
+  // minutes asleep in nap mode (DESIGN 4.5: the word becomes "Asleep", a moon replaces the shape, the screen dims to
+  // 15 %). A camera problem (st.cam: too dark, covered) shows in the state colour but neither floods nor keeps the
+  // screen bright: nobody in the room can answer it with "I'm here".
   update(st, facts, hazard, napMin = null) {
     if (!this.on) return;
-    const now = Date.now(), lvl = st.level || 'idle';
-    if (FLOOD[lvl] || lvl === 'notice') this.lastAlertAt = now;
+    const now = Date.now(), lvl = st.level || 'idle', alert = !st.cam;
+    if (alert && (FLOOD[lvl] || lvl === 'notice')) this.lastAlertAt = now;
     this.el.classList.toggle('dim', now - this.lastAlertAt > DIM_MS);
     const asleep = napMin != null && (lvl === 'calm' || lvl === 'watch');
     this.el.classList.toggle('asleep', asleep);
@@ -66,7 +68,7 @@ export class GuardView {
     this.$('.gv-word').textContent = asleep ? `Asleep, ${napMin} min` : st.title || 'Watching';
     this.$('.gv-line').textContent = st.detail || '';
     this.$('.gv-facts').innerHTML = facts.map(f => `<li>${f.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])}</li>`).join('');
-    this.flood(FLOOD[lvl] && now - this.hereAt > 10000 ? { lvl, hazard, line: st.detail } : null);
+    this.flood(alert && FLOOD[lvl] && now - this.hereAt > 10000 ? { lvl, hazard, line: st.detail } : null);
   }
   flood(f) {
     const el = this.$('.gv-flood');

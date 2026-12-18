@@ -1204,7 +1204,9 @@ function guardScreen(st, snap) {
   const line = napMin != null ? { ...st, detail: `Nap mode. The voice is off so it does not wake ${childName()}.` } : st;
   // Live view: everyone in the room sees who is looking, on the screen they see (FEATURES C7).
   guardView.viewing(viewerLine([...views.values()].map(v => v.name)));
-  guardView.update(line, facts, snap?.top ? labelOf(snap.top.z) : '', napMin);
+  // The flood names the hazard the status is about (none for an SOS), not whichever zone ranks first now.
+  const hz = st.zoneId != null ? A.zones.find(z => z.id === st.zoneId) : null;
+  guardView.update(line, facts, hz ? labelOf(hz) : '', napMin);
 }
 
 let lastStatusKey = '';
@@ -1250,7 +1252,7 @@ function ui() {
   let st;
   if (A.mode === 'live' && setup.isOpen) st = { level: 'idle', title: 'Setting up', detail: 'Guarding starts when setup is done.' };
   else if (held()) st = { level: 'notice', title: 'Paused', detail: `Guarding is off for ${Math.ceil((A.holdUntil - performance.now()) / 60000)} more min. It starts again by itself.` };
-  else if (A.mode === 'live' && A.camHealth && !A.camHealth.health.seeing) { const c = A.camHealth.health.list()[0]; st = { level: 'escalate', title: c.title, detail: c.detail }; }
+  else if (A.mode === 'live' && A.camHealth && !A.camHealth.health.seeing) { const c = A.camHealth.health.list()[0]; st = { level: 'escalate', title: c.title, detail: c.detail, cam: true }; }
   else st = snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' };
   setStatus(st);
   guardScreen(st, snap);
