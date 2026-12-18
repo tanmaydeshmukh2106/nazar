@@ -25,7 +25,8 @@ import { SelfTest } from './ui/selftest.js';
 import { ChildVoice } from './ui/child.js';
 import { thingOf } from './ui/teach.js';
 import { DoorWatch } from './perception/doors.js';
-import { overlaps } from './hazardstate.js';
+import { overlaps, DOOR } from './hazardstate.js';
+import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -72,7 +73,7 @@ function route() {
   const { path, q } = parseHash();
   const session = ++A.session;
   voice.stop(); leaveMonitor(); leaveFamily(); lab?.unmountLab();
-  if (path === '/sim') { show('monitor'); startSim(); }
+  if (path === '/sim' || path.startsWith('/sim/')) { show('monitor'); startSim(path.slice(5)); }
   else if (path === '/lab') {
     show('lab');
     import('./ui/lab.js').then(m => { lab = m; if (session === A.session) m.mountLab($('#lab')); });
@@ -161,11 +162,14 @@ function process(now) {
     if (setup.isOpen) setup.onPose(lists, now);
     A.doors?.update(now, A.video, A.zones, A.tracker.tracks, A.engine);
   }
+  // The demo room's doors are known, as taught doors would be.
+  if (A.mode === 'sim') for (const z of A.zones) { const st = A.sim.door(z.id); A.engine.setFactor(z.id, st ? DOOR.factor[st] : 1, st); }
   const t2 = performance.now();
   // Guarding starts when setup is done: while it is open the engine sees an empty room and cannot alert.
   const snap = A.engine.step(now, A.mode === 'live' && setup.isOpen ? [] : A.tracker.tracks);
   const t3 = performance.now();
   A.recorder.push(now, A.tracker.tracks);
+  if (A.mode === 'sim') A.simLog.statuses.add(snap.status.title);
   A.governor.update(now, snap);
   A.snap = snap;
   const ema = (a, b) => (a ? a * 0.85 + b * 0.15 : b);
@@ -179,6 +183,7 @@ function process(now) {
 // ---------------------------------------------------------------- engine actions
 function onEngine(a) {
   const name = childName();
+  if (A.mode === 'sim' && A.simLog) A.simLog.events.push({ type: a.type, kind: a.zone?.kind, at: a.now, dFloor: a.s?.dFloor });
   switch (a.type) {
     // Every alert carries the engine's reasons (Alert v2 `why`) and one plain explanation built from them.
     case 'start': {
@@ -419,38 +424,68 @@ function renderFamilyCard() {
 const simHooks = {
   caption: text => { $('#capText').textContent = text.replaceAll('{name}', childName()); },
   ack: by => A.engine.acknowledge(by, clockNow()),
+  // Scripted sounds take the microphone's path into the engine.
+  sound: label => A.engine.soundCue(groupOf(label), label, clockNow()),
+  mark: m => { A.simLog.marks[m] = clockNow(); },
   end: () => endSim(),
 };
 
-function startSim() {
+function startSim(id = '') {
   initPipeline(); setMode('sim');
   document.title = 'Nazar: simulation';
-  A.sim = new Sim(); A.aspect = A.sim.aspect;
+  const sc = scenarioById(id || 'tour'), tour = sc.id === 'tour';
+  A.scenario = sc; A.simLog = { events: [], statuses: new Set(), marks: {} };
+  A.sim = new Sim(sc); A.aspect = A.sim.aspect;
   A.floor.setCamera(A.sim.cam, A.aspect, 'walk');
   A.engine.setUp(upVector(A.sim.cam.tiltDeg, A.sim.cam.rollDeg || 0));
   A.zones = A.sim.zones(); A.engine.setZones(A.zones);
-  A.engine.setProfile({ name: 'Aaru', stage: 'crawler', ageMonths: null });
+  A.engine.setProfile({ name: 'Aaru', stage: sc.stage || 'crawler', ageMonths: null });
   buildSettings(); renderFamilyCard(); resize();
   $('#capText').textContent = 'Press start to begin.';
   const go = () => { $('#gate').hidden = true; A.sim.start(simHooks); run(); };
   if (voice.unlocked) go();
   else {
     run(); A.paused = true;
-    gate('A home, simulated', 'Aaru is a crawling toddler. Watch Nazar decide when to stay quiet, when to alert Mum’s phone and when to speak. Turn your sound on.',
-      [{ label: 'Start the simulation', primary: true, on: () => { voice.unlock(); A.paused = false; go(); } }]);
+    gate(tour ? 'A home, simulated' : sc.title, tour ? 'Aaru is a crawling toddler. Watch Nazar decide when to stay quiet, when to alert Mum’s phone and when to speak. Turn your sound on.' : `${sc.line} Turn your sound on.`,
+      [{ label: tour ? 'Start the simulation' : 'Start', primary: true, on: () => { voice.unlock(); A.paused = false; go(); } }, { label: 'Other scenarios', on: pickScenario }]);
+  }
+}
+
+// Every scenario is also an automatic test (tests/scenarios.test.js), checked the same way on the end card.
+function pickScenario() {
+  const started = A.sim?.phaseIdx >= 0;
+  A.paused = true; $('#summary').hidden = true;
+  gate('Pick a scenario', 'Each one runs the real tracker and risk engine. Only the people, doors and sounds are scripted.',
+    [{ label: 'Back', on: () => { if (A.simEnded) { $('#gate').hidden = true; $('#summary').hidden = false; } else if (started) { $('#gate').hidden = true; A.paused = false; $('#simPause').textContent = 'Pause'; } else route(); } }]);
+  const list = $('#gateList'); list.hidden = false; list.innerHTML = '';
+  for (const sc of SCENARIOS) {
+    const b = document.createElement('button');
+    b.className = 'scn' + (sc.id === A.scenario?.id ? ' on' : '');
+    b.innerHTML = `<b>${esc(sc.title)}</b><span>${esc(sc.line)}</span>`;
+    b.onclick = () => { voice.unlock(); const h = '#/sim/' + sc.id; if (location.hash === h) route(); else location.hash = h; };
+    list.appendChild(b);
   }
 }
 
 function endSim() {
   A.simEnded = true;
+  const sc = A.scenario, tour = sc.id === 'tour';
   const ev = A.recorder.events.filter(e => e.kind === 'zone');
   const voiced = ev.filter(e => e.voice).length, stopped = ev.filter(e => /Stopped|Turned back/.test(e.outcome || '')).length;
   const stat = (v, l) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
-  $('#sumStats').innerHTML = stat(ev.length, 'near misses') + stat(voiced, 'voice prompts') + stat(`${stopped} of ${ev.length}`, 'stopped before harm') + stat(fmtMin(A.engine.stats.aloneMs / 60000), 'alone, no adult in reach');
-  $('#sumText').textContent = 'Every alert came from the same tracker, floor map and risk engine that the camera mode uses. Nothing was scripted except the people’s movements.';
+  $('#sumTitle').textContent = tour ? 'Simulation complete' : sc.title;
+  $('#sumStats').hidden = !tour;
+  $('#sumStats').innerHTML = tour ? stat(ev.length, 'near misses') + stat(voiced, 'voice prompts') + stat(`${stopped} of ${ev.length}`, 'stopped before harm') + stat(fmtMin(A.engine.stats.aloneMs / 60000), 'alone, no adult in reach') : '';
+  // The same checks the scenario tests run, read from what the engine actually did in this run.
+  $('#sumChecks').innerHTML = judge(sc, A.simLog, childName()).map(c => `<li class="${c.ok ? 'ok' : 'no'}"><i></i><span>${esc(c.text)}${c.ok ? '' : ' (not in this run)'}</span></li>`).join('');
+  $('#sumText').textContent = 'Every alert came from the same tracker, floor map and risk engine that the camera mode uses. Only the people’s movements, the doors and the sounds were scripted.';
+  $('#sumReplay').hidden = !A.recorder.events.length;
+  $('#sumReplay').textContent = tour ? 'Replay the near misses' : 'Replay it';
   $('#summary').hidden = false;
 }
-$('#sumReplay').onclick = () => { $('#summary').hidden = true; setTab('events'); const first = [...A.recorder.events].reverse().find(e => e.kind === 'zone'); if (first) openReplay(first.id); };
+$('#sumPick').onclick = pickScenario;
+$('#simPick').onclick = pickScenario;
+$('#sumReplay').onclick = () => { $('#summary').hidden = true; setTab('events'); const first = [...A.recorder.events].reverse().find(e => e.kind === 'zone') || A.recorder.events[A.recorder.events.length - 1]; if (first) openReplay(first.id); };
 $('#sumInsights').onclick = () => { $('#summary').hidden = true; setTab('insights'); };
 $('#sumAgain').onclick = () => route();
 $('#simRestart').onclick = () => route();
@@ -876,7 +911,7 @@ function toast(title, body = '', level = '', action = null) {
   setTimeout(() => el.remove(), action ? 20000 : 4500);
 }
 function gate(title, text, buttons = [], busy = false) {
-  $('#gate').hidden = false;
+  $('#gate').hidden = false; $('#gateList').hidden = true;
   $('#gateTitle').textContent = title; $('#gateText').textContent = text; $('#gateProg').hidden = !busy;
   const box = $('#gateBtns'); box.innerHTML = '';
   for (const b of buttons) { const el = document.createElement('button'); el.className = 'btn' + (b.primary ? ' primary' : ''); el.textContent = b.label; el.onclick = b.on; box.appendChild(el); }

@@ -275,6 +275,18 @@ a { color: var(--text); text-underline-offset: 3px; }
 .gate-card h2 { margin: 0 0 var(--s2); font-size: 24px; font-weight: 700; letter-spacing: -.01em; }
 .gate-card p { color: var(--text-2); margin: 0 0 var(--s4); }
 .gate-card .row { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.scn-list { display: grid; gap: var(--s2); margin-top: var(--s3); }
+.scn { display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%; padding: 10px var(--s3); border-radius: var(--r-panel); background: var(--ink-2, var(--ink-1)); border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+.scn:hover, .scn:focus-visible { border-color: var(--text-3); }
+.scn.on { border-color: var(--text-2); }
+.scn b { font-size: 15px; font-weight: 600; }
+.scn span { color: var(--text-3); font-size: 13px; }
+.sum-h { font-size: 13px; font-weight: 600; color: var(--text-2); margin: var(--s3) 0 var(--s2); }
+.checks { list-style: none; margin: 0 0 var(--s3); padding: 0; display: grid; gap: 6px; }
+.checks li { display: flex; gap: 10px; align-items: baseline; color: var(--text); font-size: 15px; }
+.checks li i { flex: 0 0 8px; width: 8px; height: 8px; border-radius: 50%; background: var(--calm); transform: translateY(-1px); }
+.checks li.no { color: var(--text-2); }
+.checks li.no i { background: var(--escalate); }
 .progress { height: 3px; border-radius: 2px; background: var(--line-2); overflow: hidden; margin: 0 0 var(--s4); }
 .progress i { display: block; height: 100%; width: 40%; background: var(--text-2); animation: indet 1.2s ease-in-out infinite; }
 @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(250%); } }

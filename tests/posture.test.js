@@ -4,9 +4,12 @@ import { Sim } from '../src/sim.js';
 import { Floor } from '../src/floor.js';
 import { toPerson } from '../src/scene.js';
 import { upVector, bodyShape, liftOf, shoulderOnFloor, placeLifted, feetPoint, stageFor, heightForAge, Posture, POSTURE, overlap } from '../src/posture.js';
+import { seeded } from './helpers.js';
 
-// The demo room's camera, with its floor known exactly, as after a walk calibration.
+// The demo room's camera, with its floor known exactly, as after a walk calibration. The jitter is repeatable, so the
+// tolerances below hold on every run.
 const sim = new Sim(), floor = new Floor();
+sim.rand = seeded(20261218);
 floor.setCamera(sim.cam, sim.aspect, 'walk');
 const UP = upVector(sim.cam.tiltDeg, 0);
 const FACES = { toward: Math.PI, away: 0, side: Math.PI / 2 };

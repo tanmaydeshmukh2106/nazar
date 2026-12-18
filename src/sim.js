@@ -1,42 +1,14 @@
 // A simulated living room for trying Nazar without a camera. It produces the same 33-point
 // landmarks the camera path produces, so the real tracker, floor map and risk engine run on it.
 import { projector } from './floor.js';
+import { SCENARIOS, ROOM } from './scenarios.js';
 
 const CAM = { heightM: 2.2, tiltDeg: 32, hfovDeg: 95 };
 const ASPECT = 16 / 9;
 
-const BOXES = [
-  { id: 'sim-balcony', kind: 'balcony', X: [-2.3, -1.2], Y: [0, 2.1], Z: [6.2, 6.3] },
-  { id: 'sim-stove', kind: 'stove', X: [1.5, 2.6], Y: [0, 0.95], Z: [3.1, 4.1] },
-  { id: 'sim-water', kind: 'water', label: 'Water bucket', X: [-1.45, -1.05], Y: [0, 0.4], Z: [2.2, 2.6] },
-];
 const SHEET = [[-0.105, 3.4], [0.105, 3.4], [0.105, 3.697], [-0.105, 3.697]];
-
-const PHASES = [
-  { id: 'empty', dur: 3.0, cap: 'An empty room. Nazar looks twice a second to save power.' },
-  { id: 'enter', dur: 3.8, cap: '{name} and Mum come in. With people in view, Nazar speeds up and places both on the floor map.',
-    child: [{ show: [1.1, 1.45], pose: 'crawl', face: [-0.6, 0.8] }, { to: [0.0, 2.3], speed: 0.4 }, { wait: 99 }],
-    mum: [{ show: [3.7, 2.4], pose: 'walk', face: [-1, 0.1] }, { to: [0.15, 2.95], speed: 1.3 }, { pose: 'stand', face: [-0.8, -0.6] }, { wait: 99 }] },
-  { id: 'bucket', dur: 3.8, cap: '{name} crawls to the water bucket. Mum is within reach, so Nazar stays silent.',
-    child: [{ to: [-0.92, 2.45], speed: 0.35 }, { wait: 99 }] },
-  { id: 'leave', dur: 4.2, cap: 'Mum steps out of the room.',
-    child: [{ to: [-0.1, 3.35], speed: 0.45 }, { wait: 99 }],
-    mum: [{ wait: 0.9 }, { pose: 'walk', to: [4.6, 2.7], speed: 1.45 }, { hide: true }] },
-  { id: 'balcony', until: 'voice:balcony', max: 12, cap: '{name} heads for the balcony door. Nazar predicts the approach and alerts Mum’s phone before {name} gets there.',
-    child: [{ to: [-1.6, 5.95], speed: 0.42 }, { wait: 99 }] },
-  { id: 'redirect', dur: 3.6, cap: '“{name}, ruko!” The voice and a rhyme turn {name} back from the door.',
-    child: [{ wait: 0.8 }, { to: [-0.6, 4.4], speed: 0.45 }, { wait: 99 }] },
-  { id: 'stove', dur: 7.0, cap: 'Close to the stove while crawling: the hob is out of reach, so Nazar stays quiet.',
-    child: [{ to: [0.8, 2.85], speed: 0.5 }, { to: [1.85, 2.72], speed: 0.45 }, { wait: 99 }] },
-  { id: 'reach', until: 'voice:stove', max: 5, cap: '{name} stands up at the stove. Standing, {name} can reach the hob, so Nazar speaks.',
-    child: [{ pose: 'stand', face: [0.15, 1], wait: 1.1 }, { pose: 'reach', wait: 99 }] },
-  { id: 'back', dur: 5.0, ack: { at: 1.2, by: 'Mum' }, cap: 'Mum tapped “I’m going” on her phone and comes back. With an adult in reach, Nazar goes quiet.',
-    child: [{ wait: 0.9 }, { pose: 'stand', wait: 0.7 }, { pose: 'crawl', to: [1.5, 2.45], speed: 0.3 }, { wait: 99 }],
-    mum: [{ wait: 1.3 }, { show: [4.9, 2.0], pose: 'walk', face: [-1, 0] }, { to: [1.05, 2.3], speed: 1.5 }, { pose: 'stand', face: [1, 0.4] }, { wait: 99 }] },
-  { id: 'end', dur: 2.6, cap: 'Two near misses, both stopped before harm. Open Events to replay them as stick figures.' },
-];
-const EXPECT = [3, 3.8, 3.8, 4.2, 5.6, 3.6, 7, 1.6, 5.0, 2.6];
-export const SIM_LENGTH = EXPECT.reduce((a, b) => a + b, 0);
+// Length of a phase for the progress bar.
+const lenOf = ph => ph.exp ?? ph.dur ?? ph.max ?? 10;
 
 export function joints(pose, ph) {
   const J = Array.from({ length: 33 }, () => [0, 0, 0]);
@@ -157,20 +129,30 @@ class Actor {
 }
 
 export class Sim {
-  constructor() {
+  // sc: a scenario from scenarios.js (default: the full tour).
+  constructor(sc = SCENARIOS[0]) {
     this.aspect = ASPECT; this.cam = CAM; this.proj = projector(CAM, ASPECT);
+    this.sc = sc; this.phases = sc.phases;
+    this.rand = Math.random;   // detector-like jitter; tests that check precise numbers swap in a seeded one
+    this.boxes = (sc.zones || ['balcony', 'stove', 'water']).map(k => ROOM[k]);
+    this.props = sc.props || [];
+    this.length = this.phases.reduce((a, ph) => a + lenOf(ph), 0);
     this.reset();
   }
 
   reset() {
-    this.t = 0; this.phaseIdx = -1; this.phaseT = 0; this.flags = {}; this.ackDone = false; this.done = false;
+    this.t = 0; this.phaseIdx = -1; this.phaseT = 0; this.flags = {}; this.ackDone = false; this.done = false; this.played = 0;
+    this.doors = { ...(this.sc.doors || {}) };
     this.actors = { child: new Actor('child', 0.85), mum: new Actor('mum', 1.62) };
   }
+
+  // 'open', 'closed' or null (not a door) for a zone, as a taught door would report it.
+  door(id) { return this.doors[id] || null; }
 
   start(hooks) { this._enter(0, hooks); }
 
   zones() {
-    return BOXES.map(b => {
+    return this.boxes.map(b => {
       let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
       for (const X of b.X) for (const Y of b.Y) for (const Z of b.Z) {
         const p = this.proj(X, Y, Z);
@@ -178,6 +160,11 @@ export class Sim {
       }
       const z = { id: b.id, kind: b.kind, x0: Math.max(0, x0), y0: Math.max(0, y0), x1: Math.min(1, x1), y1: Math.min(1, y1) };
       if (b.label) z.label = b.label;
+      // A hazard on a wall (a window) meets the floor at the foot of the wall below it, as setup marks it.
+      if (b.Y[0] > 0) {
+        const p = this.proj(b.X[0], 0, b.Z[0]), q = this.proj(b.X[1], 0, b.Z[0]);
+        if (p && q) z.floorLine = { x0: p.u, y0: p.v, x1: q.u, y1: q.v };
+      }
       return z;
     });
   }
@@ -188,8 +175,8 @@ export class Sim {
 
   progress() {
     if (this.phaseIdx < 0) return 0;
-    const before = EXPECT.slice(0, this.phaseIdx).reduce((a, b) => a + b, 0);
-    return Math.min(1, (before + Math.min(this.phaseT, EXPECT[this.phaseIdx])) / SIM_LENGTH);
+    const before = this.phases.slice(0, this.phaseIdx).reduce((a, ph) => a + lenOf(ph), 0);
+    return Math.min(1, (before + Math.min(this.phaseT, lenOf(this.phases[this.phaseIdx]))) / this.length);
   }
 
   tick(dt, hooks) {
@@ -201,18 +188,22 @@ export class Sim {
       const c = a.carrier && this.actors[a.carrier];
       if (c) { a.x = c.x + Math.sin(c.face) * 0.16; a.z = c.z + Math.cos(c.face) * 0.16; a.face = c.face; a.targetFace = null; }
     }
-    const ph = PHASES[this.phaseIdx];
+    const ph = this.phases[this.phaseIdx];
     if (ph.ack && !this.ackDone && this.phaseT >= ph.ack.at) { this.ackDone = true; hooks.ack?.(ph.ack.by); }
+    // Scripted sounds reach the engine the way the microphone path delivers them.
+    while (ph.sounds && this.played < ph.sounds.length && this.phaseT >= ph.sounds[this.played].at) hooks.sound?.(ph.sounds[this.played++].label);
     const flagged = ph.until && this.flags[ph.until];
     const timeUp = this.phaseT >= (ph.dur ?? ph.max ?? 10);
     if (flagged || timeUp) this._enter(this.phaseIdx + 1, hooks);
   }
 
   _enter(i, hooks) {
-    if (i >= PHASES.length) { this.done = true; hooks?.end?.(); return; }
-    this.phaseIdx = i; this.phaseT = 0; this.ackDone = false; this.flags = {};
-    const ph = PHASES[i];
+    if (i >= this.phases.length) { this.done = true; hooks?.end?.(); return; }
+    this.phaseIdx = i; this.phaseT = 0; this.ackDone = false; this.flags = {}; this.played = 0;
+    const ph = this.phases[i];
+    if (ph.doors) Object.assign(this.doors, ph.doors);
     for (const [id, a] of Object.entries(this.actors)) if (ph[id]) a.setQueue(ph[id]);
+    if (ph.mark) hooks?.mark?.(ph.mark);
     hooks?.caption?.(ph.cap, ph.id);
   }
 
@@ -246,7 +237,7 @@ export class Sim {
       out.push({ x: X, y: -(Y * ct + Z * st), z: -Y * st + Z * ct });
     }
     const hx = (out[23].x + out[24].x) / 2, hy = (out[23].y + out[24].y) / 2, hz = (out[23].z + out[24].z) / 2;
-    return out.map(p => ({ x: p.x - hx + (Math.random() - 0.5) * 0.01, y: p.y - hy + (Math.random() - 0.5) * 0.01, z: p.z - hz + (Math.random() - 0.5) * 0.01 }));
+    return out.map(p => ({ x: p.x - hx + (this.rand() - 0.5) * 0.01, y: p.y - hy + (this.rand() - 0.5) * 0.01, z: p.z - hz + (this.rand() - 0.5) * 0.01 }));
   }
 
   // 33 landmarks per visible person, like the camera path, with a little detector-like jitter, and the 3D landmarks
@@ -258,7 +249,7 @@ export class Sim {
       const lm = []; let inside = 0;
       for (const p of this._points(a)) {
         if (!p) { lm.push({ x: 0, y: 0, z: 0, visibility: 0 }); continue; }
-        const u = p.u + (Math.random() - 0.5) * 0.003, v = p.v + (Math.random() - 0.5) * 0.003;
+        const u = p.u + (this.rand() - 0.5) * 0.003, v = p.v + (this.rand() - 0.5) * 0.003;
         const vis = u >= 0 && u <= 1 && v >= 0 && v <= 1 ? 0.98 : 0;
         if (vis) inside++;
         lm.push({ x: u, y: v, z: 0, visibility: vis });
@@ -340,10 +331,23 @@ export class Sim {
     poly([P(-3, 0, 0.9), P(3, 0, 0.9), P(3, 0, 6.3), P(-3, 0, 6.3)], g);
     for (let X = -3; X <= 3.001; X += 0.5) line(P(X, 0, 0.9), P(X, 0, 6.3), 'rgba(163,170,178,0.09)');
     for (let Z = 1; Z <= 6.301; Z += 0.5) line(P(-3, 0, Z), P(3, 0, Z), 'rgba(163,170,178,0.09)');
-    // Balcony door: glass with a railing beyond.
-    poly([P(-2.3, 0, 6.29), P(-1.2, 0, 6.29), P(-1.2, 2.1, 6.29), P(-2.3, 2.1, 6.29)], 'rgba(163,170,178,0.12)', 'rgba(163,170,178,0.55)', 1.5);
-    for (let k = 1; k < 6; k++) { const X = -2.3 + k * 0.183; line(P(X, 0, 6.29), P(X, 0.95, 6.29), 'rgba(148,163,184,0.35)'); }
-    line(P(-2.3, 0.95, 6.29), P(-1.2, 0.95, 6.29), 'rgba(148,163,184,0.5)', 1.5);
+    // Balcony door: open shows the railing beyond, closed a solid panel.
+    if (this.door('sim-balcony') === 'closed') {
+      poly([P(-2.3, 0, 6.29), P(-1.2, 0, 6.29), P(-1.2, 2.1, 6.29), P(-2.3, 2.1, 6.29)], '#24272B', 'rgba(163,170,178,0.55)', 1.5);
+      line(P(-1.32, 0.9, 6.28), P(-1.32, 1.1, 6.28), 'rgba(200,206,212,0.8)', 3);
+    } else {
+      poly([P(-2.3, 0, 6.29), P(-1.2, 0, 6.29), P(-1.2, 2.1, 6.29), P(-2.3, 2.1, 6.29)], 'rgba(163,170,178,0.12)', 'rgba(163,170,178,0.55)', 1.5);
+      for (let k = 1; k < 6; k++) { const X = -2.3 + k * 0.183; line(P(X, 0, 6.29), P(X, 0.95, 6.29), 'rgba(148,163,184,0.35)'); }
+      line(P(-2.3, 0.95, 6.29), P(-1.2, 0.95, 6.29), 'rgba(148,163,184,0.5)', 1.5);
+    }
+    if (this.boxes.includes(ROOM.window)) {
+      poly([P(0.4, 0.9, 6.29), P(1.4, 0.9, 6.29), P(1.4, 2.0, 6.29), P(0.4, 2.0, 6.29)], 'rgba(163,170,178,0.14)', 'rgba(163,170,178,0.6)', 1.5);
+      line(P(0.9, 0.9, 6.28), P(0.9, 2.0, 6.28), 'rgba(163,170,178,0.45)');
+    }
+    for (const c of this.props.filter(p => p.kind === 'chair')) {
+      box(c.X, [0, c.seat], c.Z, '#2A2D31', '#34383D', 'rgba(163,170,178,0.5)');
+      box(c.X, [c.seat, c.seat + 0.45], [c.Z[1] - 0.05, c.Z[1]], '#2A2D31', '#34383D', 'rgba(163,170,178,0.5)');
+    }
     // Kitchen counter with two burners.
     box([1.5, 2.6], [0, 0.95], [3.1, 4.1], '#26292D', '#303338', 'rgba(163,170,178,0.45)');
     circle(1.8, 0.951, 3.45, 0.13, '#1A1C1F', 'rgba(163,170,178,0.6)');
@@ -351,8 +355,6 @@ export class Sim {
     // Water bucket.
     box([-1.45, -1.05], [0, 0.4], [2.2, 2.6], '#2A2E33', '#353A40', 'rgba(163,170,178,0.5)');
     circle(-1.25, 0.401, 2.4, 0.17, 'rgba(163,170,178,0.35)');
-    // A4 sheet used to measure the floor.
-    poly(SHEET.map(([x, z]) => P(x, 0.002, z)), 'rgba(236,238,240,0.85)');
     ctx.restore();
   }
 }

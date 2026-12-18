@@ -136,7 +136,7 @@
       <div class="caption" id="caption" hidden>
         <p id="capText"></p>
         <div class="cap-row"><div class="cap-bar"><i id="capProg"></i></div>
-          <button class="ghost sm" id="simPause">Pause</button><button class="ghost sm" id="simRestart">Restart</button></div>
+          <button class="ghost sm" id="simPause">Pause</button><button class="ghost sm" id="simRestart">Restart</button><button class="ghost sm" id="simPick">Scenarios</button></div>
       </div>
       <div class="overlay" id="gate" hidden>
         <div class="gate-card">
@@ -144,14 +144,17 @@
           <p id="gateText"></p>
           <div class="progress" id="gateProg" hidden><i></i></div>
           <div class="row" id="gateBtns"></div>
+          <div class="scn-list" id="gateList" hidden></div>
         </div>
       </div>
       <div class="overlay" id="summary" hidden>
         <div class="gate-card wide">
-          <h2>Simulation complete</h2>
+          <h2 id="sumTitle">Simulation complete</h2>
           <div class="stats" id="sumStats"></div>
+          <h3 class="sum-h">What this run showed</h3>
+          <ul class="checks" id="sumChecks"></ul>
           <p class="muted" id="sumText"></p>
-          <div class="row"><button class="btn primary" id="sumReplay">Replay the near misses</button><button class="btn" id="sumInsights">See the summary</button><button class="btn ghost" id="sumAgain">Watch again</button></div>
+          <div class="row"><button class="btn primary" id="sumReplay">Replay the near misses</button><button class="btn" id="sumInsights">See the summary</button><button class="btn" id="sumPick">Other scenarios</button><button class="btn ghost" id="sumAgain">Watch again</button></div>
         </div>
       </div>
     </div>
