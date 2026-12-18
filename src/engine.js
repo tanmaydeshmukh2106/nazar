@@ -65,6 +65,12 @@ export class Engine {
     return a && b ? [a, b] : null;
   }
 
+  // Floor distance in metres from a floor point to where the hazard meets the floor; null without a floor model.
+  distanceTo(z, p) {
+    const seg = p ? this.segment(z) : null;
+    return seg ? dist(p, nearestOnSeg(p, seg[0], seg[1])) : null;
+  }
+
   step(now, tracks) {
     const vis = tracks.filter(t => t.visible);
     const child = vis.find(t => t.role === 'child') || null;

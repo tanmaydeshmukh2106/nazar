@@ -87,6 +87,18 @@ test('a wall item is measured from its floor line, not from the bottom of its bo
   close(withLine[0].x, -0.5, 0.05); close(withLine[1].x, 0.5, 0.05);
 });
 
+test('the distance from a floor point to a hazard is measured to its nearest floor edge', () => {
+  const eng = new Engine(() => {});
+  const door = zoneAt('d', 'balcony', -0.5, 0.5, 5.0, 2.1);
+  assert.equal(eng.distanceTo(door, { x: 0, z: 3 }), null, 'no floor model, no distance');
+  eng.setFloor(assumedFloor());
+  close(eng.distanceTo(door, { x: 0, z: 3 }), 2.0, 0.05);
+  // Beside the door, the distance is to the end of its floor edge (the box, so a little wider than the door).
+  const end = eng.segment(door)[1];
+  close(eng.distanceTo(door, { x: end.x + 2, z: end.z }), 2.0, 1e-9);
+  assert.equal(eng.distanceTo(door, null), null);
+});
+
 test('an Other hazard takes its severity from the zone', () => {
   const eng = new Engine(() => {});
   eng.setFloor(assumedFloor());
