@@ -1,5 +1,5 @@
 // Nazar web prototype: app shell, guardian loop, simulation and family phone.
-import { CFG, HAZARDS, STAGES, COCO_HAZARD, FAMILY_JOINTS, FAMILY_BONES } from './config.js';
+import { CFG, HAZARDS, STAGES, COCO_HAZARD, FAMILY_JOINTS } from './config.js';
 import { Floor } from './floor.js';
 import { toPerson, Tracker } from './scene.js';
 import { Engine, Governor, labelOf } from './engine.js';
@@ -10,7 +10,10 @@ import { VoiceBank } from './voicebank.js';
 import { callText, spokenCall } from './i18n.js';
 import { Vision } from './vision.js';
 import { SoundCues } from './sound.js';
-import { FamilyHost, FamilyClient, cleanCode } from './family.js';
+import { FamilyHost, newCode } from './family.js';
+import { newKey } from './relay.js';
+import { pairLink, parsePair, phoneLine } from './pairing.js';
+import { FamilyPhone } from './ui/familyphone.js';
 import { Sim } from './sim.js';
 import * as D from './draw.js';
 import { Sensors } from './sensors.js';
@@ -32,7 +35,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', sayName: '', ageMonths: null, stage: 'crawler', lang: 'hi', phraseHi: callText('hi'), phraseEn: callText('en'),
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '',
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null,
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -71,7 +74,7 @@ function route() {
     import('./ui/lab.js').then(m => { lab = m; if (session === A.session) m.mountLab($('#lab')); });
   }
   else if (path === '/guard') { show('monitor'); startGuard(); }
-  else if (path === '/family') { show('family'); openFamily(q.get('code') || ''); }
+  else if (path === '/family' || path.startsWith('/family/')) { show('family'); famPhone.open(parsePair(location.hash)); }
   else { show('landing'); document.title = 'Nazar: a guardian for the seconds no one is watching'; window.scrollTo(0, 0); }
 }
 let lab = null;
@@ -261,7 +264,7 @@ function speakAlert(zoneId) {
 // ---------------------------------------------------------------- family phones (guardian side)
 function sendFamily(al, quiet = false) {
   al.at = Date.now();
-  if (A.host?.count) A.host.send({ type: 'alert', ...al });
+  if (A.host?.count) A.host.sendAlert(al);
   if (al.level === 'clear') { if (A.simPhone && A.simPhone.eventId === al.eventId && A.simPhone.level !== 'ack') A.simPhone.active = false; renderFamilyCard(); return; }
   if (quiet) return;
   A.famFeed.unshift(al);
@@ -290,6 +293,21 @@ async function loadScript(src) {
   await new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('load failed')); document.head.appendChild(s); });
 }
 
+// The guardian's pairing code and relay key, made once and kept, so paired phones find it again after a restart.
+function pairing() {
+  if (!settings.pair?.code || !settings.pair?.key) { settings.pair = { code: newCode(), key: newKey() }; save(); }
+  return settings.pair;
+}
+// What the heartbeat tells family phones every 10 s.
+function heartbeat() {
+  const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
+  return {
+    health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : 'ok',
+    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null,
+    battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
+  };
+}
+
 // Starts the family link once per session; setup and the Live tab share it.
 function ensureHost() {
   if (A.host?.ready) return Promise.resolve(A.host.code);
@@ -300,7 +318,10 @@ function ensureHost() {
     onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode }); },
     onLeave: c => feed('info', `${c.name}’s phone left`),
     onMessage: (m, c) => { if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow()); },
-  }).then(code => {
+    onChange: () => renderPhones(),
+    onWait: n => { if (n === 1) toast('Getting the pairing code back', 'The last link is still closing. This can take a minute.'); },
+    heartbeat,
+  }, pairing().code).then(code => {
     if (my !== A.session) { host.stop(); throw new Error('The guardian was closed.'); }
     return code;
   }).catch(e => { if (A.host === host) A.host = null; throw e; })
@@ -318,13 +339,36 @@ $('#pairBtn').onclick = async () => {
 };
 
 async function renderPairBox(code, box = $('#pairBox'), big = false) {
-  const link = `${location.origin}${location.pathname}#/family?code=${code}`;
+  const link = pairLink(`${location.origin}${location.pathname}`, code, pairing().key);
   let qr = '';
   try { await loadScript(QR_LIB); const q = window.qrcode(0, 'M'); q.addData(link); q.make(); qr = `<img alt="QR code to join" src="${q.createDataURL(4, 0)}">`; } catch {}
   box.innerHTML = big
     ? `<p class="micro">Pairing code</p><p class="bigcode">${esc(code)}</p><p class="sm t2">On the family phone, open Nazar, choose “Join as a family phone” and type this code.</p>`
-    : `<div class="pair"><div class="qr">${qr}</div><div><div class="micro">Pairing code</div><div class="code">${esc(code)}</div><p>Scan with another phone, or open Nazar on it and choose “Join as a family phone”.</p><p class="mono">${esc(link)}</p></div></div>`;
+    : `<div class="pair"><div class="qr">${qr}</div><div><div class="micro">Pairing code</div><div class="code">${esc(code)}</div><p>Scan with another phone, or open Nazar on it and choose “Join as a family phone”.</p><p class="mono">${esc(link)}</p><button class="btn text" data-newcode>New code</button></div></div>`;
   box.hidden = false;
+  const nc = box.querySelector('[data-newcode]');
+  if (nc) nc.onclick = () => newPairCode(box, big);
+}
+// A new code and key: phones paired with the old code can no longer join (for a lost phone).
+async function newPairCode(box, big) {
+  if (!confirm('Make a new pairing code? Phones paired now are unlinked and need the new code.')) return;
+  A.host?.stop(); A.host = null;
+  settings.pair = null; pairing();
+  renderPhones();
+  try { await renderPairBox(await ensureHost(), box, big); } catch (e) { toast('Pairing is unavailable', String(e.message || e.type || e)); }
+}
+
+// The phones linked to this guardian, with where they are and how the last test went.
+function renderPhones() {
+  const el = $('#famPhones'), host = A.host;
+  if (!el) return;
+  const phones = host?.ready ? host.phones() : [];
+  el.hidden = !phones.length;
+  if (!phones.length) { el.innerHTML = ''; return; }
+  const now = Date.now();
+  el.innerHTML = `<ul class="phones">${phones.map(p => { const l = phoneLine(p, now); return `<li class="${l.ok ? '' : 'bad'}">${esc(l.title)}<small>${esc(l.detail)}</small></li>`; }).join('')}</ul>
+    <div class="row" style="margin-bottom:var(--s3)"><button class="btn sm" id="famTest">Send a test alert</button></div>`;
+  $('#famTest').onclick = () => { host.test(); setTimeout(renderPhones, 5200); };
 }
 
 function renderFamilyCard() {
@@ -342,6 +386,7 @@ function renderFamilyCard() {
   const list = $('#famFeedList');
   list.innerHTML = A.famFeed.slice(0, 6).map(f => `<li class="l-${esc(f.level)}"><span class="t">${new Date(f.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><b>${esc(f.title)}</b>${f.body ? esc(f.body) : ''}</li>`).join('') ||
     `<li class="l-info">${sim ? 'Alerts sent to the family appear here.' : 'Pair a family phone to send alerts and the stick-figure view to it.'}</li>`;
+  renderPhones();
 }
 
 // ---------------------------------------------------------------- simulation
@@ -424,6 +469,8 @@ async function startGuard() {
   run(); keepAwake(); buildSettings();
   // After a reload nothing has been tapped yet, and Chrome keeps sound off until a tap on the page.
   if (!voice.ready) toast('Sound is off', 'Chrome plays sound only after a tap on this page.', 'notice', { label: 'Turn on sound', on: () => voice.unlock() });
+  // Phones paired before look for this guardian under its kept code, so the link starts with guarding.
+  if (settings.pair?.code) ensureHost().catch(() => { if (my === A.session) toast('Family link offline', 'Alerts will sound in this room only.', 'notice'); });
   if (!A.sensors) A.sensors = new Sensors();
   A.sensors.start().catch(() => {});
   if (settings.sound) startSound();
@@ -526,7 +573,8 @@ const setup = new Setup({
   stageName: () => STAGES[settings.stage] || settings.stage,
   childVoice: el => childSetup.mount(el, 'setup'),
   pairing: async (el, big) => { const code = await ensureHost(); if (el.isConnected) await renderPairBox(code, el, big); },
-  family: () => ({ count: A.host?.count || 0, names: A.host?.names() || [] }),
+  family: () => ({ count: A.host?.count || 0, phones: A.host?.ready ? A.host.phones() : [], version: A.host?.version || 0 }),
+  testFamily: () => { A.host?.test(); },
   voiceState: () => {
     if (settings.useClip && voice.has('stop')) return { ok: true, text: `Voice: your recording${voice.has('rhyme') ? ', with your rhyme' : ''}` };
     if (settings.lang === 'hi' && !voice.hasHindi()) return { ok: false, text: 'Voice: no Hindi voice on this phone', detail: 'Record your own voice, or install Google’s Hindi voice in Android text-to-speech settings.' };
@@ -875,121 +923,8 @@ function leaveMonitor() {
   A.mode = null; A.snap = null;
 }
 
-// ---------------------------------------------------------------- family phone (receiving side)
-let FC = null, fam = null;
-function openFamily(code) {
-  document.title = 'Nazar: family phone';
-  $('#famJoin').hidden = false; $('#famLive').hidden = true; $('#famAlert').hidden = true; $('#famErr').textContent = '';
-  $('#famCode').value = cleanCode(code); $('#famName').value = settings.famName || '';
-  famConnState('idle');
-}
-function leaveFamily() {
-  FC?.close(); FC = null;
-  if (fam) { cancelAnimationFrame(fam.raf); clearTimeout(fam.slow); }
-  fam = null;
-  $('#famAlert').hidden = true;
-}
-function famConnState(s) {
-  const t = { idle: 'Not connected', connecting: 'Connecting', open: 'Connected', missing: 'Guardian not found, retrying', closed: 'Reconnecting', error: 'Connection problem' }[s] || s;
-  $('#famConn').textContent = t;
-  $('#famConn').className = 'chip' + (s === 'open' ? ' on' : '');
-  if (!fam) return;
-  if (s === 'open') {
-    fam.opened = true; clearTimeout(fam.slow);
-    if (!fam.frame) { $('#famStTitle').textContent = 'Connected'; $('#famStDetail').textContent = 'Waiting for the guardian.'; }
-  } else if (s === 'missing') {
-    $('#famStTitle').textContent = 'Guardian not found';
-    $('#famStDetail').textContent = 'Check the code, and keep Nazar open with “Pair a phone” on the guardian.';
-  }
-}
-$('#famConnect').onclick = async () => {
-  const code = cleanCode($('#famCode').value), name = ($('#famName').value || '').trim() || 'Family';
-  if (code.length !== 6) { $('#famErr').textContent = 'The code has six letters and numbers.'; return; }
-  settings.famName = name; save(); voice.unlock();
-  $('#famErr').textContent = ''; $('#famConnect').disabled = true; famConnState('connecting');
-  leaveFamily();
-  FC = new FamilyClient();
-  fam = { name, frame: null, active: null, alerts: [], raf: 0 };
-  try {
-    await FC.connect(code, name, { onStatus: famConnState, onMessage: famMessage });
-    $('#famJoin').hidden = true; $('#famLive').hidden = false;
-    $('#famAlerts').innerHTML = '<li class="l-info">Alerts from the guardian appear here.</li>';
-    const f = fam;
-    f.slow = setTimeout(() => {
-      if (fam !== f || f.opened) return;
-      $('#famStTitle').textContent = 'Still connecting';
-      $('#famStDetail').textContent = 'Phones link directly to each other. Put both on the same Wi-Fi and keep Nazar open on the guardian.';
-    }, 15000);
-    famLoop();
-  } catch (e) {
-    $('#famErr').textContent = `Could not connect: ${e.message || e.type || e}`;
-    famConnState('idle');
-  }
-  $('#famConnect').disabled = false;
-};
-function famMessage(m) {
-  if (!fam) return;
-  if (m.type === 'frame') {
-    fam.frame = m;
-    const st = m.st || {};
-    $('#famStatus').className = 'status big lvl-' + (st.level || 'idle');
-    $('#famStTitle').textContent = st.title || 'Watching'; $('#famStDetail').textContent = st.detail || '';
-  } else if (m.type === 'hello') {
-    famAdd({ level: 'info', title: `Linked to ${m.child}’s guardian`, at: Date.now() });
-  } else if (m.type === 'alert') {
-    if (m.level === 'clear') { if (fam.active && fam.active.eventId === m.eventId) famHide(); return; }
-    famAdd(m);
-    if (m.level === 'ack') { if (fam.active) famHide(); return; }
-    if (['notice', 'voice', 'escalate', 'sos'].includes(m.level)) {
-      fam.active = m;
-      const el = $('#famAlert');
-      el.hidden = false; el.className = 'fam-alert l-' + m.level;
-      $('#faTitle').textContent = m.title; $('#faBody').textContent = m.body || '';
-      voice.chime(m.level === 'notice' ? 'notice' : m.level === 'voice' ? 'voice' : 'sos');
-      voice.vibrate(m.level === 'notice' ? [150] : m.level === 'voice' ? [300, 120, 300, 120, 300] : [800, 200, 800, 200, 800]);
-    }
-  }
-}
-function famAdd(m) {
-  fam.alerts.unshift(m); fam.alerts = fam.alerts.slice(0, 15);
-  $('#famAlerts').innerHTML = fam.alerts.map(a => `<li class="l-${esc(a.level)}"><span class="t">${new Date(a.at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><b>${esc(a.title)}</b>${a.body ? esc(a.body) : ''}</li>`).join('');
-}
-function famHide() { $('#famAlert').hidden = true; if (fam) fam.active = null; }
-$('#faGo').onclick = () => {
-  if (!fam) return;
-  FC?.send({ type: 'ack', by: fam.name, eventId: fam.active?.eventId });
-  famAdd({ level: 'ack', title: 'You are going', body: 'The other phones were told.', at: Date.now() });
-  famHide();
-};
-$('#faDismiss').onclick = famHide;
-function famLoop() {
-  const cv = $('#famView');
-  const step = () => {
-    if (!fam) return;
-    fam.raf = requestAnimationFrame(step);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
-    if (!W || !H) return;
-    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    const c = cv.getContext('2d');
-    c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.fillStyle = '#0b0f14'; c.fillRect(0, 0, W, H);
-    const f = fam.frame;
-    if (!f) { c.fillStyle = '#8592a0'; c.font = '14px Inter, system-ui, sans-serif'; c.fillText('Waiting for the guardian…', 14, 26); return; }
-    const vp = D.viewport(W, H, f.a || 16 / 9);
-    c.fillStyle = '#10161d'; c.fillRect(vp.x, vp.y, vp.w, vp.h);
-    D.drawZones(c, vp, f.zs, id => ({ state: f.zs.find(z => z.id === id)?.s || 'watch', eta: Infinity }), { small: true });
-    for (const p of f.people) {
-      const col = p.r === 'c' ? D.COLORS.child : D.COLORS.adult, pts = [];
-      for (let i = 0; i < FAMILY_JOINTS.length; i++) pts.push({ x: p.p[2 * i], y: p.p[2 * i + 1], ok: p.p[2 * i] >= 0 });
-      c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round';
-      for (const [a, b] of FAMILY_BONES) {
-        if (!pts[a].ok || !pts[b].ok) continue;
-        c.beginPath(); c.moveTo(vp.x + pts[a].x * vp.w, vp.y + pts[a].y * vp.h); c.lineTo(vp.x + pts[b].x * vp.w, vp.y + pts[b].y * vp.h); c.stroke();
-      }
-      if (pts[0].ok) { c.beginPath(); c.arc(vp.x + pts[0].x * vp.w, vp.y + pts[0].y * vp.h, 6, 0, Math.PI * 2); c.stroke(); }
-    }
-  };
-  step();
-}
+// ---------------------------------------------------------------- family phone (receiving side), see src/ui/familyphone.js
+const famPhone = new FamilyPhone({ settings, save, voice });
+function leaveFamily() { famPhone.leave(); }
 
 route();

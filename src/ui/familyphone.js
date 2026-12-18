@@ -1,0 +1,220 @@
+// The family phone (FEATURES A8). Join a guardian from its QR link or its code; then the guardian's heartbeat, the
+// stick-figure view, alerts with the reason, and "I'm going" so two people do not run. Where the person is (at
+// home or away) decides who gets notices. host: { settings, save, voice }.
+import { FamilyClient, cleanCode } from '../family.js';
+import { guardianState, guardianLine } from '../pairing.js';
+import { FAMILY_JOINTS, FAMILY_BONES } from '../config.js';
+import * as D from '../draw.js';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CONN = { idle: 'Not connected', connecting: 'Connecting', open: 'Connected', missing: 'Guardian not found, retrying', closed: 'Reconnecting', error: 'Connection problem' };
+const BUZZ = { notice: [150], voice: [300, 120, 300, 120, 300], escalate: [800, 200, 800, 200, 800], sos: [800, 200, 800, 200, 800] };
+
+export class FamilyPhone {
+  constructor(host) {
+    this.h = host;
+    this.fc = null;    // the link to the guardian
+    this.f = null;     // this visit: { name, frame, hb, active, alerts, raf, tick, slow, opened, offline }
+    this.key = '';     // the relay key from the QR link, kept for the relay
+    this.where = 'home';
+    $('#famConnect').onclick = () => this.connect();
+    $('#faGo').onclick = () => this.going();
+    $('#faDismiss').onclick = () => this.hide();
+    for (const id of ['#famWhere', '#famWhereLive']) {
+      $(id).addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (b) this.setWhere(b.dataset.v); });
+    }
+  }
+
+  // pair: { code, key } from the link, or null to offer the guardian this phone joined last.
+  open(pair) {
+    const S = this.h.settings, last = S.join?.code ? S.join : null;
+    const use = pair || last;
+    document.title = 'Nazar: family phone';
+    $('#famJoin').hidden = false; $('#famLive').hidden = true; $('#famAlert').hidden = true; $('#famErr').textContent = '';
+    $('#famCode').value = use?.code || '';
+    this.key = use?.key || (last && use?.code === last.code ? last.key : '') || '';
+    $('#famName').value = S.famName || '';
+    this.where = S.famWhere === 'away' ? 'away' : 'home';
+    this.showWhere();
+    this.conn('idle');
+  }
+
+  leave() {
+    this.fc?.close(); this.fc = null;
+    const f = this.f;
+    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); }
+    this.f = null;
+    $('#famAlert').hidden = true;
+  }
+
+  showWhere() {
+    for (const id of ['#famWhere', '#famWhereLive']) $(id).querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === this.where));
+  }
+  setWhere(v) {
+    this.where = v === 'away' ? 'away' : 'home';
+    this.h.settings.famWhere = this.where; this.h.save();
+    this.showWhere();
+    this.fc?.setPresence(this.where);
+  }
+
+  conn(s) {
+    $('#famConn').textContent = CONN[s] || s;
+    $('#famConn').className = 'chip' + (s === 'open' ? ' on' : '');
+    const f = this.f;
+    if (!f) return;
+    if (s === 'open') {
+      f.opened = true; clearTimeout(f.slow);
+      if (!f.frame) this.status('idle', 'Connected', 'Waiting for the guardian.');
+    } else if (s === 'connecting') {
+      // A redial: the card keeps its message until the link opens or fails.
+    } else if (f.opened) {
+      // The link dropped, so the last status and stick figures are out of date and go.
+      f.frame = null;
+      this.status('idle', 'Reconnecting', s === 'missing' ? 'The guardian is not answering. Keep Nazar open on the guardian phone. This phone keeps trying.' : 'The link to the guardian dropped. This phone keeps trying.');
+    } else if (s === 'missing') {
+      this.status('idle', 'Guardian not found', 'Check the code, and keep Nazar open on the guardian phone.');
+    }
+  }
+  status(level, title, detail) {
+    $('#famStatus').className = 'status big lvl-' + level;
+    $('#famStTitle').textContent = title; $('#famStDetail').textContent = detail;
+  }
+
+  async connect() {
+    const S = this.h.settings, code = cleanCode($('#famCode').value), name = ($('#famName').value || '').trim() || 'Family';
+    if (code.length !== 6) { $('#famErr').textContent = 'The code has six letters and numbers.'; return; }
+    if (S.join?.code === code && !this.key) this.key = S.join.key || '';
+    S.famName = name; this.h.save(); this.h.voice.unlock();
+    $('#famErr').textContent = ''; $('#famConnect').disabled = true; this.conn('connecting');
+    this.leave();
+    const fc = new FamilyClient(), f = { name, frame: null, hb: null, active: null, alerts: [], raf: 0, tick: 0, slow: 0, opened: false, offline: false, linked: false };
+    this.fc = fc; this.f = f;
+    try {
+      await fc.connect(code, name, { onStatus: s => this.conn(s), onMessage: m => this.message(m) }, this.where);
+      S.join = { code, key: this.key }; this.h.save();
+      $('#famJoin').hidden = true; $('#famLive').hidden = false;
+      $('#famAlerts').innerHTML = '<li class="l-info">Alerts from the guardian appear here.</li>';
+      f.slow = setTimeout(() => {
+        if (this.f !== f || f.opened) return;
+        $('#famStTitle').textContent = 'Still connecting';
+        $('#famStDetail').textContent = 'Keep Nazar open on the guardian phone. Phones on the same Wi-Fi link fastest.';
+      }, 15000);
+      f.tick = setInterval(() => this.guard(), 1000);
+      this.guard();
+      this.loop();
+    } catch (e) {
+      $('#famErr').textContent = `Could not connect: ${e.message || e.type || e}`;
+      this.conn('idle');
+    }
+    $('#famConnect').disabled = false;
+  }
+
+  // The heartbeat line: OK with the battery, late, or offline (with one buzz when it goes offline).
+  guard() {
+    const f = this.f;
+    if (!f || !this.fc) return;
+    const st = guardianState(f.hb ? this.fc.lastAt : null, Date.now()), line = guardianLine(f.hb, st);
+    const el = $('#famGuard');
+    el.className = `fam-guard lvl-${line.level}`;
+    $('#famGuardText').textContent = line.text + (line.detail ? `. ${line.detail}` : '');
+    if (st.state === 'offline' && !f.offline) { f.offline = true; this.h.voice.vibrate([400]); this.add({ level: 'escalate', title: 'Guardian offline', body: 'Nothing heard from it for 40 s. Still trying.', at: Date.now() }); }
+    if (st.state !== 'offline' && f.offline) { f.offline = false; this.add({ level: 'info', title: 'Guardian back online', at: Date.now() }); }
+  }
+
+  message(m) {
+    const f = this.f;
+    if (!f || !m || typeof m !== 'object') return;
+    if (m.type === 'hb') { f.hb = m; this.guard(); return; }
+    if (m.type === 'frame') {
+      f.frame = m;
+      const st = m.st || {};
+      this.status(st.level || 'idle', st.title || 'Watching', st.detail || '');
+      return;
+    }
+    if (m.type === 'hello') {
+      // Said on the first link of a visit, and again when the guardian switches between guarding and the simulation.
+      if (!f.linked || m.mode !== f.mode) this.add({ level: 'info', title: m.mode === 'sim' ? 'Linked to the simulated home' : `Linked to ${m.child}’s guardian`, body: m.mode === 'sim' ? 'Alerts here come from the simulation.' : '', at: Date.now() });
+      f.linked = true; f.mode = m.mode;
+      return;
+    }
+    if (m.type === 'test') {
+      this.add({ level: 'info', title: 'Test from Nazar', body: 'Alerts reach this phone.', at: Date.now() });
+      this.show({ level: 'info', title: 'Test from Nazar', body: 'Alerts from the guardian reach this phone.' }, false);
+      this.h.voice.chime('notice'); this.h.voice.vibrate([150]);
+      return;
+    }
+    if (m.type !== 'alert') return;
+    if (m.level === 'clear') { if (f.active && f.active.eventId === m.eventId) this.hide(); return; }
+    this.add(m);
+    if (m.level === 'ack') { if (f.active) this.hide(); return; }
+    if (BUZZ[m.level]) {
+      this.show(m, true);
+      this.h.voice.chime(m.level === 'notice' ? 'notice' : m.level === 'voice' ? 'voice' : 'sos');
+      this.h.voice.vibrate(BUZZ[m.level]);
+    }
+  }
+
+  show(m, act) {
+    if (this.f) this.f.active = act ? m : null;
+    const el = $('#famAlert');
+    el.hidden = false; el.className = 'fam-alert l-' + m.level;
+    $('#faTitle').textContent = m.title; $('#faBody').textContent = m.body || '';
+    $('#faGo').hidden = !act;
+    $('#faDismiss').textContent = act ? 'Dismiss' : 'OK';
+    $('#faDismiss').className = act ? 'btn ghost' : 'btn primary big';
+  }
+  hide() { $('#famAlert').hidden = true; if (this.f) this.f.active = null; }
+
+  going() {
+    const f = this.f;
+    if (!f) return;
+    this.fc?.send({ type: 'ack', by: f.name, eventId: f.active?.eventId });
+    this.add({ level: 'ack', title: 'You are going', body: 'The other phones were told.', at: Date.now() });
+    this.hide();
+  }
+
+  add(m) {
+    const f = this.f;
+    if (!f) return;
+    f.alerts.unshift(m); f.alerts = f.alerts.slice(0, 15);
+    this.list();
+  }
+  list() {
+    const f = this.f;
+    if (!f) return;
+    $('#famAlerts').innerHTML = f.alerts.map(a => `<li class="l-${esc(a.level)}"><span class="t">${new Date(a.at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><b>${esc(a.title)}</b>${a.body ? esc(a.body) : ''}</li>`).join('');
+  }
+
+  // The stick-figure view, drawn from the guardian's frames.
+  loop() {
+    const cv = $('#famView');
+    const step = () => {
+      const f = this.f;
+      if (!f) return;
+      f.raf = requestAnimationFrame(step);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2), W = cv.clientWidth, H = cv.clientHeight;
+      if (!W || !H) return;
+      if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+      const c = cv.getContext('2d');
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.fillStyle = '#0b0f14'; c.fillRect(0, 0, W, H);
+      const fr = f.frame;
+      if (!fr) { c.fillStyle = '#8592a0'; c.font = '14px Inter, system-ui, sans-serif'; c.fillText('Waiting for the guardian…', 14, 26); return; }
+      const vp = D.viewport(W, H, fr.a || 16 / 9);
+      c.fillStyle = '#10161d'; c.fillRect(vp.x, vp.y, vp.w, vp.h);
+      D.drawZones(c, vp, fr.zs, id => ({ state: fr.zs.find(z => z.id === id)?.s || 'watch', eta: Infinity }), { small: true });
+      for (const p of fr.people) {
+        const col = p.r === 'c' ? D.COLORS.child : D.COLORS.adult, pts = [];
+        for (let i = 0; i < FAMILY_JOINTS.length; i++) pts.push({ x: p.p[2 * i], y: p.p[2 * i + 1], ok: p.p[2 * i] >= 0 });
+        c.strokeStyle = col; c.lineWidth = 3; c.lineCap = 'round';
+        for (const [a, b] of FAMILY_BONES) {
+          if (!pts[a].ok || !pts[b].ok) continue;
+          c.beginPath(); c.moveTo(vp.x + pts[a].x * vp.w, vp.y + pts[a].y * vp.h); c.lineTo(vp.x + pts[b].x * vp.w, vp.y + pts[b].y * vp.h); c.stroke();
+        }
+        if (pts[0].ok) { c.beginPath(); c.arc(vp.x + pts[0].x * vp.w, vp.y + pts[0].y * vp.h, 6, 0, Math.PI * 2); c.stroke(); }
+      }
+    };
+    step();
+  }
+}

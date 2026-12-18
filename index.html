@@ -178,6 +178,7 @@
         <div class="card" id="cardFamily">
           <div class="card-h"><h3 id="famTitle">Family phones</h3><button class="btn sm" id="pairBtn">Pair a phone</button></div>
           <div id="pairBox" hidden></div>
+          <div id="famPhones" hidden></div>
           <div id="simPhone" hidden></div>
           <ul class="feed" id="famFeedList"></ul>
         </div>
@@ -215,16 +216,20 @@
   <main class="fam">
     <div class="fam-join" id="famJoin">
       <h2>Join a guardian phone</h2>
-      <p class="muted">Open “Pair a phone” on the guardian and scan its code, or type the six characters here.</p>
+      <p class="muted">Scan the QR code on the guardian phone, or type its six-character code here.</p>
       <label class="field"><span>Code</span><input id="famCode" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="abc234"></label>
       <label class="field"><span>Your name</span><input id="famName" maxlength="24" placeholder="Mum, Papa, Dadi"></label>
+      <div class="field"><span>Where are you</span><div class="seg" id="famWhere"><button data-v="home">At home</button><button data-v="away">Away</button></div></div>
+      <p class="muted sm">Notices go to phones at home. Urgent alerts go to every phone.</p>
       <button class="btn primary big" id="famConnect">Connect</button>
       <p class="err" id="famErr"></p>
-      <p class="muted sm">This prototype pairs browsers over the internet with WebRTC. The Android build links family phones over Bluetooth and Wi-Fi Direct, with no internet.</p>
+      <p class="muted sm">Phones link directly to each other over the internet. Alerts carry the reason, and the view shows stick figures only.</p>
     </div>
     <div class="fam-live" id="famLive" hidden>
       <div class="status big lvl-idle" id="famStatus"><span class="dot"></span><div><b id="famStTitle">Connecting</b><small id="famStDetail"></small></div></div>
+      <p class="fam-guard lvl-idle" id="famGuard"><span class="dot"></span><span id="famGuardText">Waiting for the guardian</span></p>
       <div class="fam-view"><canvas id="famView"></canvas><span class="fam-note">Stick figures only. The camera image never leaves the guardian phone.</span></div>
+      <div class="field"><span>Where are you</span><div class="seg" id="famWhereLive"><button data-v="home">At home</button><button data-v="away">Away</button></div></div>
       <h3>Alerts</h3>
       <ul class="feed" id="famAlerts"></ul>
     </div>

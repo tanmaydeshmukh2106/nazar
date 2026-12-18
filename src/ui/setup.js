@@ -7,6 +7,7 @@ import { LightMeter, lightVerdict } from '../perception/light.js';
 import { MeasureStep } from './measure.js';
 import { HazardStep } from './hazards.js';
 import { TeachDoor } from './teach.js';
+import { phoneLine, TEST_WAIT_MS } from '../pairing.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -144,6 +145,7 @@ export class Setup {
     if (id === 'child') return '<div class="set-group" id="suChild"></div>';
     if (id === 'family') {
       return `<div id="suPair"><p class="sm t2">Getting a code...</p></div><ul class="checks" id="suFam"></ul>
+        <div class="row"><button class="btn sm" id="suFamTest" disabled>Send a test alert</button></div>
         <p class="sm muted">Family phones get alerts with the reason, and can answer “I’m going”. You can add phones later from the Live tab.</p>`;
     }
     return `<ul class="checks" id="suTest"></ul>`;
@@ -167,6 +169,7 @@ export class Setup {
     if (id === 'family') {
       const box = q('#suPair'), big = this.bigCode;
       H.pairing(box, big).catch(e => { if (box.isConnected) box.innerHTML = `<p class="note bad">Pairing is unavailable: ${esc(e.message || e.type || e)}. You can add family phones later from the Live tab.</p>`; });
+      q('#suFamTest').onclick = () => H.testFamily();
     }
   }
 
@@ -178,11 +181,16 @@ export class Setup {
     if (id === 'place') { const ul = el.querySelector('#suChecks'); if (ul) ul.innerHTML = this.placeChecks().join(''); }
     else if (id === 'measure') this.ms.tick(now);
     else if (id === 'family') {
-      const fam = this.h.family();
-      if (fam.count !== this.famSeen) {
-        this.famSeen = fam.count;
+      // Redrawn when a phone joins, leaves, moves or answers, and once more when an unanswered test runs out.
+      const fam = this.h.family(), t = Date.now();
+      const waiting = fam.phones.some(p => p.rtt == null && p.testAt != null && t - p.testAt <= TEST_WAIT_MS);
+      const seen = `${fam.version}:${waiting}`;
+      if (seen !== this.famSeen) {
+        this.famSeen = seen;
         const ul = el.querySelector('#suFam');
-        if (ul) ul.innerHTML = fam.count ? fam.names.map(n => row('calm', `${n} is connected`)).join('') : row('', 'No family phone yet');
+        if (ul) ul.innerHTML = fam.count ? fam.phones.map(p => { const l = phoneLine(p, t); return row(l.ok ? 'calm' : 'notice', l.title, l.detail); }).join('') : row('', 'No family phone yet');
+        const b = el.querySelector('#suFamTest');
+        if (b) b.disabled = !fam.count;
       }
     } else if (id === 'test') { const ul = el.querySelector('#suTest'); if (ul) ul.innerHTML = this.testRows().join(''); }
   }
