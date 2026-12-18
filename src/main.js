@@ -254,7 +254,7 @@ function onEngine(a) {
       if (ev) A.recorder.end(ev.id, a.now, { outcome });
       A.capture?.end(a.s.eventId, a.now);
       // Phones that were alerted about this event learn how it ended.
-      sendFamily({ level: 'clear', eventId: a.s.eventId, title: `The ${a.label} alert is over`, body: `${outcome}.` }, true);
+      sendFamily({ level: 'clear', eventId: a.s.eventId, title: `The ${theName(a.label).slice(4)} alert is over`, body: `${outcome}.` }, true);
       break;
     }
     case 'ack': {
