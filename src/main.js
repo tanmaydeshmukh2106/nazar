@@ -157,8 +157,9 @@ function loop(t) {
     }
   } else if (A.videoReady) {
     const now = performance.now();
-    // Paused by an adult: no frames are processed, and the watchdog is told the camera is fine.
-    if (A.governor.due(now)) { A.governor.mark(now); if (held()) A.lastFrameAt = now; else process(now); }
+    // Paused by an adult: no frames are processed, and the watchdog is told the camera is fine. Setup opened during
+    // a pause still gets its poses (the engine sees an empty room while setup is open, so nothing can alert).
+    if (A.governor.due(now)) { A.governor.mark(now); if (held() && !setup.isOpen) A.lastFrameAt = now; else process(now); }
   }
   if (!A.running) return;
   if (t - A.lastDraw > 32) { A.lastDraw = t; draw(); }
