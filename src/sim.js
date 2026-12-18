@@ -28,7 +28,7 @@ const PHASES = [
     child: [{ wait: 0.8 }, { to: [-0.6, 4.4], speed: 0.45 }, { wait: 99 }] },
   { id: 'stove', dur: 7.0, cap: 'Close to the stove while crawling: the hob is out of reach, so Nazar stays quiet.',
     child: [{ to: [0.8, 2.85], speed: 0.5 }, { to: [1.85, 2.72], speed: 0.45 }, { wait: 99 }] },
-  { id: 'reach', until: 'voice:stove', max: 5, cap: '{name} stands and reaches up. Now the stove is in reach, so Nazar speaks.',
+  { id: 'reach', until: 'voice:stove', max: 5, cap: '{name} stands up at the stove. Standing, {name} can reach the hob, so Nazar speaks.',
     child: [{ pose: 'stand', face: [0.15, 1], wait: 1.1 }, { pose: 'reach', wait: 99 }] },
   { id: 'back', dur: 5.0, ack: { at: 1.2, by: 'Mum' }, cap: 'Mum tapped “I’m going” on her phone and comes back. With an adult in reach, Nazar goes quiet.',
     child: [{ wait: 0.9 }, { pose: 'stand', wait: 0.7 }, { pose: 'crawl', to: [1.5, 2.45], speed: 0.3 }, { wait: 99 }],
@@ -60,6 +60,34 @@ export function joints(pose, ph) {
     S(31, -0.085, 0.02, -0.47 - w * 0.6); S(32, 0.085, 0.02, -0.47 + w * 0.6);
     return J;
   }
+  if (pose === 'sit') {
+    // On the floor, legs forward, torso upright.
+    S(0, 0, 0.535, 0.06);
+    S(1, -0.012, 0.55, 0.055); S(2, -0.025, 0.552, 0.05); S(3, -0.037, 0.55, 0.045);
+    S(4, 0.012, 0.55, 0.055); S(5, 0.025, 0.552, 0.05); S(6, 0.037, 0.55, 0.045);
+    S(7, -0.06, 0.54, 0.01); S(8, 0.06, 0.54, 0.01); S(9, -0.017, 0.51, 0.055); S(10, 0.017, 0.51, 0.055);
+    S(11, -0.11, 0.42, 0); S(12, 0.11, 0.42, 0);
+    S(13, -0.13, 0.28, 0.05); S(14, 0.13, 0.28, 0.05); S(15, -0.12, 0.16, 0.14 + 0.02 * s); S(16, 0.12, 0.16, 0.14 - 0.02 * s);
+    S(17, -0.13, 0.15, 0.16); S(18, 0.13, 0.15, 0.16); S(19, -0.12, 0.15, 0.17); S(20, 0.12, 0.15, 0.17); S(21, -0.11, 0.16, 0.16); S(22, 0.11, 0.16, 0.16);
+    S(23, -0.08, 0.10, 0); S(24, 0.08, 0.10, 0);
+    S(25, -0.09, 0.12, 0.22); S(26, 0.09, 0.12, 0.22);
+    S(27, -0.09, 0.04, 0.42); S(28, 0.09, 0.04, 0.42); S(29, -0.09, 0.02, 0.40); S(30, 0.09, 0.02, 0.40); S(31, -0.09, 0.05, 0.48); S(32, 0.09, 0.05, 0.48);
+    return J;
+  }
+  if (pose === 'lying') {
+    // On the back, head toward +z.
+    S(0, 0, 0.09, 0.45);
+    S(1, -0.012, 0.1, 0.46); S(2, -0.025, 0.1, 0.46); S(3, -0.037, 0.1, 0.455);
+    S(4, 0.012, 0.1, 0.46); S(5, 0.025, 0.1, 0.46); S(6, 0.037, 0.1, 0.455);
+    S(7, -0.06, 0.07, 0.44); S(8, 0.06, 0.07, 0.44); S(9, -0.017, 0.1, 0.43); S(10, 0.017, 0.1, 0.43);
+    S(11, -0.12, 0.06, 0.32); S(12, 0.12, 0.06, 0.32);
+    S(13, -0.18, 0.04, 0.18); S(14, 0.18, 0.04, 0.18); S(15, -0.2, 0.03, 0.06); S(16, 0.2, 0.03, 0.06);
+    S(17, -0.21, 0.03, 0.03); S(18, 0.21, 0.03, 0.03); S(19, -0.2, 0.03, 0.02); S(20, 0.2, 0.03, 0.02); S(21, -0.19, 0.04, 0.04); S(22, 0.19, 0.04, 0.04);
+    S(23, -0.08, 0.06, 0); S(24, 0.08, 0.06, 0);
+    S(25, -0.08, 0.05, -0.25); S(26, 0.08, 0.05, -0.25);
+    S(27, -0.08, 0.04, -0.47); S(28, 0.08, 0.04, -0.47); S(29, -0.08, 0.03, -0.49); S(30, 0.08, 0.03, -0.49); S(31, -0.08, 0.08, -0.5); S(32, 0.08, 0.08, -0.5);
+    return J;
+  }
   const walk = pose === 'walk', reach = pose === 'reach';
   const sw = walk ? 0.16 * s : 0, lL = walk ? 0.04 * Math.max(0, s) : 0, lR = walk ? 0.04 * Math.max(0, -s) : 0;
   S(0, 0, 0.935, 0.045);
@@ -86,12 +114,12 @@ export function joints(pose, ph) {
   return J;
 }
 
-const SPEED = { crawl: 0.42, walk: 1.3, stand: 0, reach: 0 };
+const SPEED = { crawl: 0.42, walk: 1.3, stand: 0, reach: 0, sit: 0, lying: 0 };
 const STRIDE = { crawl: 0.32, walk: 1.25 };
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 class Actor {
-  constructor(id, H) { Object.assign(this, { id, H, x: 0, z: 0, face: 0, targetFace: null, pose: 'stand', prevPose: 'stand', blend: 1, gait: 0, visible: false, queue: [], step: null, stepT: 0 }); }
+  constructor(id, H) { Object.assign(this, { id, H, x: 0, z: 0, face: 0, targetFace: null, pose: 'stand', prevPose: 'stand', blend: 1, gait: 0, visible: false, queue: [], step: null, stepT: 0, lift: 0, liftTo: 0, carrier: null }); }
   setQueue(steps) { this.queue = steps.map(s => ({ ...s })); this._next(); }
   _next() {
     for (;;) {
@@ -102,11 +130,16 @@ class Actor {
       if (s.hide) this.visible = false;
       if (s.pose && s.pose !== this.pose) { this.prevPose = this.pose; this.pose = s.pose; this.blend = 0; }
       if (s.face) { this.targetFace = Math.atan2(s.face[0], s.face[1]); if (s.show) this.face = this.targetFace; }
+      // `lift`: metres above the floor (a chair seat, an adult's arms); `carry`: the actor who holds this one.
+      if (s.lift != null) this.liftTo = s.lift;
+      if (s.carry !== undefined) this.carrier = s.carry;
       if (s.to || s.wait != null) return;
     }
   }
   update(dt) {
     this.blend = Math.min(1, this.blend + dt / 0.45);
+    const dl = this.liftTo - this.lift, ml = dt * 1.2;
+    this.lift += Math.abs(dl) <= ml ? dl : Math.sign(dl) * ml;
     if (this.targetFace != null) {
       const d = wrap(this.targetFace - this.face), m = dt * 4.5;
       this.face += Math.abs(d) <= m ? d : Math.sign(d) * m;
@@ -163,6 +196,11 @@ export class Sim {
     if (this.done || this.phaseIdx < 0) return;
     this.t += dt; this.phaseT += dt;
     for (const a of Object.values(this.actors)) a.update(dt);
+    // A carried actor rides in front of the carrier's chest.
+    for (const a of Object.values(this.actors)) {
+      const c = a.carrier && this.actors[a.carrier];
+      if (c) { a.x = c.x + Math.sin(c.face) * 0.16; a.z = c.z + Math.cos(c.face) * 0.16; a.face = c.face; a.targetFace = null; }
+    }
     const ph = PHASES[this.phaseIdx];
     if (ph.ack && !this.ackDone && this.phaseT >= ph.ack.at) { this.ackDone = true; hooks.ack?.(ph.ack.by); }
     const flagged = ph.until && this.flags[ph.until];
@@ -187,13 +225,32 @@ export class Sim {
     for (let i = 0; i < 33; i++) {
       let [lx, ly, lz] = J1[i];
       if (J0) { lx = J0[i][0] + (lx - J0[i][0]) * k; ly = J0[i][1] + (ly - J0[i][1]) * k; lz = J0[i][2] + (lz - J0[i][2]) * k; }
-      const p = this.proj(a.x + (lx * c + lz * s) * H, ly * H, a.z + (-lx * s + lz * c) * H);
+      const p = this.proj(a.x + (lx * c + lz * s) * H, ly * H + a.lift, a.z + (-lx * s + lz * c) * H);
       out.push(p ? { u: p.u, v: p.v, d: p.depth } : null);
     }
     return out;
   }
 
-  // 33 landmarks per visible person, like the camera path, with a little detector-like jitter.
+  // 3D landmarks as the pose model reports them: metres in the camera's frame (x right, y down, z away), centred
+  // on the hips.
+  _world(a) {
+    const ph = a.gait / (STRIDE[a.pose] || 1) * Math.PI * 2;
+    const k = a.blend * a.blend * (3 - 2 * a.blend);
+    const J1 = joints(a.pose, ph), J0 = k < 1 ? joints(a.prevPose, ph) : null;
+    const c = Math.cos(a.face), s = Math.sin(a.face), H = a.H;
+    const t = this.cam.tiltDeg * Math.PI / 180, ct = Math.cos(t), st = Math.sin(t), out = [];
+    for (let i = 0; i < 33; i++) {
+      let [lx, ly, lz] = J1[i];
+      if (J0) { lx = J0[i][0] + (lx - J0[i][0]) * k; ly = J0[i][1] + (ly - J0[i][1]) * k; lz = J0[i][2] + (lz - J0[i][2]) * k; }
+      const X = (lx * c + lz * s) * H, Y = ly * H, Z = (-lx * s + lz * c) * H;
+      out.push({ x: X, y: -(Y * ct + Z * st), z: -Y * st + Z * ct });
+    }
+    const hx = (out[23].x + out[24].x) / 2, hy = (out[23].y + out[24].y) / 2, hz = (out[23].z + out[24].z) / 2;
+    return out.map(p => ({ x: p.x - hx + (Math.random() - 0.5) * 0.01, y: p.y - hy + (Math.random() - 0.5) * 0.01, z: p.z - hz + (Math.random() - 0.5) * 0.01 }));
+  }
+
+  // 33 landmarks per visible person, like the camera path, with a little detector-like jitter, and the 3D landmarks
+  // as `world`.
   landmarks() {
     const out = [];
     for (const a of Object.values(this.actors)) {
@@ -206,6 +263,7 @@ export class Sim {
         if (vis) inside++;
         lm.push({ x: u, y: v, z: 0, visibility: vis });
       }
+      lm.world = this._world(a);
       if (inside >= 8) out.push(lm);
     }
     return out;

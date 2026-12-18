@@ -1,6 +1,7 @@
 // Risk engine (fast path). R = S x P(reach) x A(stage) x G(supervision), with a hysteresis ladder:
 // Watch -> Notice -> Voice -> Escalate, plus SOS from sound. Only this path can raise an alarm.
 import { CFG, HAZARDS } from './config.js';
+import { Posture, stageFor, heightForAge } from './posture.js';
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -30,6 +31,8 @@ export class Engine {
     this.factors = new Map();
     this.profile = { name: 'Aaru', stage: 'crawler' };
     this.floor = null;
+    this.up = null;
+    this.posture = new Posture();
     this.reset();
   }
 
@@ -40,10 +43,16 @@ export class Engine {
     this.childLog = [];
     this.stats = { childMs: 0, aloneMs: 0, aloneRun: 0, longestAlone: 0, voicePrompts: 0, voiceSupervised: 0, voiceSkipped: 0, notices: 0, last: null };
     this.ack = null;
+    this.posture?.reset();
   }
 
-  setProfile(p) { this.profile = { ...this.profile, ...p }; }
+  setProfile(p) {
+    this.profile = { ...this.profile, ...p };
+    if ('ageMonths' in p) this.posture.setPrior(heightForAge(p.ageMonths));
+  }
   setFloor(f) { this.floor = f; }
+  // Up in the camera's frame (posture.js upVector), from the phone's gravity or the measured camera.
+  setUp(up) { this.up = up; }
   setZones(zones) {
     this.zones = zones;
     for (const z of zones) if (!this.zs.has(z.id)) this.zs.set(z.id, fresh());
@@ -76,7 +85,10 @@ export class Engine {
     const child = vis.find(t => t.role === 'child') || null;
     const adults = vis.filter(t => t.role !== 'child');
     const reaching = !!(child && child.person.reachingUp);
-    const stage = reaching ? 'climber' : this.profile.stage;
+    // The stage follows the child's posture each moment; the parent's choice fills in when it is unclear.
+    const posture = child ? this.posture.update({ person: child.person, speed: child.speed, floor: this.floor, up: this.up,
+      adults: adults.map(a => a.person), now, trackId: child.id }) : null;
+    const stage = stageFor(posture, this.profile.stage, reaching);
 
     let nearAdult = null, nearD = Infinity;
     if (child && child.floor) {
@@ -101,7 +113,7 @@ export class Engine {
     this._sos(now, child);
     this._accumulate(now, child, nearD);
     const status = this._status(now, child, adults, top, nearD, shadow, waterLive, vis.length);
-    return { now, child, adults, people: vis.length, nearAdult, nearD, stage, reaching, top, near, status, waterLive };
+    return { now, child, adults, people: vis.length, nearAdult, nearD, stage, posture, liftM: child ? this.posture.liftM : null, reaching, top, near, status, waterLive };
   }
 
   _geometry(z, s, hz, child, stage, nearD, waterLive) {

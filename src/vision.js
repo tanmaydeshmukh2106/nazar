@@ -63,7 +63,9 @@ export class Vision {
     const dt = performance.now() - t0;
     this.ms = this.samples ? this.ms * 0.9 + dt * 0.1 : dt;
     this.samples++;
-    return r.landmarks || [];
+    const lists = r.landmarks || [], world = r.worldLandmarks || [];
+    lists.forEach((l, i) => { if (world[i]) l.world = world[i]; });
+    return lists;
   }
 
   async ensureDetector() {

@@ -2,6 +2,7 @@
 import { CFG, HAZARDS, STAGES, COCO_HAZARD, FAMILY_JOINTS } from './config.js';
 import { Floor } from './floor.js';
 import { toPerson, Tracker } from './scene.js';
+import { upVector, POSTURE_WORDS } from './posture.js';
 import { Engine, Governor, labelOf } from './engine.js';
 import { Recorder } from './recorder.js';
 import { Advisor, fmtMin } from './advisor.js';
@@ -153,6 +154,7 @@ function process(now) {
   for (const lm of lists) { const p = toPerson(lm); if (p) people.push(p); }
   A.tracker.update(people, now, A.floor, A.aspect);
   if (A.mode === 'live') {
+    if (now - (A.upAt || -1e9) > 1000) { A.upAt = now; A.engine.setUp(upNow()); }
     if (setup.isOpen) setup.onPose(lists, now);
     A.doors?.update(now, A.video, A.zones, A.tracker.tracks, A.engine);
   }
@@ -403,9 +405,10 @@ function startSim() {
   initPipeline(); setMode('sim');
   document.title = 'Nazar: simulation';
   A.sim = new Sim(); A.aspect = A.sim.aspect;
-  A.floor.setSheet(A.sim.sheetPoints(), A.aspect);
+  A.floor.setCamera(A.sim.cam, A.aspect, 'walk');
+  A.engine.setUp(upVector(A.sim.cam.tiltDeg, A.sim.cam.rollDeg || 0));
   A.zones = A.sim.zones(); A.engine.setZones(A.zones);
-  A.engine.setProfile({ name: 'Aaru', stage: 'crawler' });
+  A.engine.setProfile({ name: 'Aaru', stage: 'crawler', ageMonths: null });
   buildSettings(); renderFamilyCard(); resize();
   $('#capText').textContent = 'Press start to begin.';
   const go = () => { $('#gate').hidden = true; A.sim.start(simHooks); run(); };
@@ -443,7 +446,7 @@ async function startGuard() {
   document.title = 'Nazar: guarding';
   A.zones = (settings.zones || []).map(z => ({ ...z }));
   A.engine.setZones(A.zones);
-  A.engine.setProfile({ name: settings.name, stage: settings.stage });
+  A.engine.setProfile({ name: settings.name, stage: settings.stage, ageMonths: settings.ageMonths ?? null });
   resize(); buildSettings(); renderFamilyCard();
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     gate('Camera not available', 'Open this page over HTTPS in Chrome to use the camera.', [{ label: 'Watch the simulation', primary: true, on: () => { location.hash = '#/sim'; } }]);
@@ -503,6 +506,11 @@ function stopCamera() {
   A.videoReady = false;
   try { A.stream?.getTracks().forEach(t => t.stop()); } catch {}
   A.stream = null; A.video.srcObject = null;
+}
+// Up in the camera's frame for reading posture: the phone's gravity now, else the measured camera, else a usual tilt.
+function upNow() {
+  const p = A.sensors?.pose?.(1500), c = A.floor.cam;
+  return p ? upVector(p.tiltDeg, p.rollDeg) : upVector(c?.tiltDeg ?? 25, c?.rollDeg ?? 0);
 }
 // Measured by walking (same camera and picture shape only), else an A4 sheet, else an assumed camera.
 function applyFloor() {
@@ -655,7 +663,7 @@ function buildSettings() {
   const el = $('#pane-settings'), isSim = A.mode === 'sim';
   el.innerHTML = `<div class="card"><div class="card-h"><h3>Self-test</h3></div><p class="muted sm">${isSim ? 'Checks each part once. The demo room answers for the camera, the microphone and the family phone.' : 'Checks the camera, floor, dangers, voice, microphone, family phones and power once.'}</p><div class="selftest" id="stSelf" hidden></div><button class="btn primary" id="stSelfRun">Run the self-test</button></div>
   <div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
-  ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler. The room has a balcony door, a stove and a water bucket, and its floor is measured with an A4 sheet.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
+  ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler who can stand. The room has a balcony door, a stove and a water bucket, and its floor is already measured.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
       <label class="toggle"><span>Sound cues<small>Running water, thuds, crying and smoke alarms. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
       <label class="toggle"><span>Stick figures only<small>Hide the camera image on this screen too.</small></span><input type="checkbox" id="stPrivacy" ${settings.privacy ? 'checked' : ''}></label>
@@ -894,12 +902,20 @@ function updateHint() {
   if (text && h.textContent !== text) h.textContent = text;
 }
 
+// "Crawling", "Climbing, 0.4 m up", or the stage while the posture is unclear.
+function postureLine(snap) {
+  const w = POSTURE_WORDS[snap.posture];
+  const head = w ? w[0].toUpperCase() + w.slice(1) : STAGES[snap.stage] || '';
+  const lift = snap.posture === 'climb' && snap.liftM != null ? `, ${snap.liftM.toFixed(1)} m up` : '';
+  return head + lift + (snap.reaching ? ', reaching up' : '');
+}
+
 function renderLive() {
   const snap = A.snap, eng = A.engine, name = childName(), now = clockNow();
   const c = snap?.child;
   const near = snap && isFinite(snap.nearD) ? (snap.nearD <= CFG.reach.adultReachM ? `adult ${snap.nearD.toFixed(1)} m away` : `nearest adult ${snap.nearD.toFixed(1)} m`) : 'no adult nearby';
   $('#who').innerHTML = c
-    ? `<span class="avatar">${esc(name[0] || '?')}</span><div><div class="nm">${esc(name)}</div><div class="meta">${esc(STAGES[eng.profile.stage])}${snap.reaching ? ', reaching up' : ''}, ${c.speed > 0.08 ? `moving ${c.speed.toFixed(2)} m/s` : 'still'}, ${near}</div></div>`
+    ? `<span class="avatar">${esc(name[0] || '?')}</span><div><div class="nm">${esc(name)}</div><div class="meta">${esc(postureLine(snap))}, ${c.speed > 0.08 ? `moving ${c.speed.toFixed(2)} m/s` : 'still'}, ${near}</div></div>`
     : `<span class="avatar" style="opacity:.4">?</span><div><div class="nm">No child in view</div><div class="meta">${snap?.people ? (A.mode === 'live' ? 'Tap a person on the view to mark the child.' : 'Waiting.') : 'Waiting for someone to come into view.'}</div></div>`;
   const top = snap?.top, lvl = snap?.status.level || 'idle';
   const pill = $('#riskState');

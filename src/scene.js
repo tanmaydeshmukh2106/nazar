@@ -26,7 +26,7 @@ export function toPerson(lm) {
     [15, 16].some(i => pts[i].v > VIS && pts[i].y < nose.y - 0.25 * torso);
   // Cut off by the frame edge: the height in the image is not the person's height.
   const edge = x0 < 0.015 || x1 > 0.985 || y0 < 0.015 || y1 > 0.985;
-  return { pts, hip, sh, foot, contacts, box: { x0, y0, x1, y1 }, h, ext: ext.length ? ext : seen, reachingUp, feetSeen: feet.length > 0, edge };
+  return { pts, hip, sh, foot, contacts, box: { x0, y0, x1, y1 }, h, ext: ext.length ? ext : seen, reachingUp, feetSeen: feet.length > 0, edge, world: lm.world || null };
 }
 
 function velocity(hist) {
