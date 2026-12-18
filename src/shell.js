@@ -1,5 +1,5 @@
 // The static and third-party resources that can safely be cached by the worker.
-export const VERSION = '1.0.2';
+export const VERSION = '1.1.0';
 
 export const SHELL = Object.freeze([
   './',
@@ -37,6 +37,7 @@ export const SHELL = Object.freeze([
   'src/perception/embed.js',
   'src/perception/light.js',
   'src/perception/outline.js',
+  'src/perf.js',
   'src/posture.js',
   'src/recorder.js',
   'src/recordings.js',
@@ -53,9 +54,11 @@ export const SHELL = Object.freeze([
   'src/ui/familyphone.js',
   'src/ui/guardview.js',
   'src/ui/hazards.js',
+  'src/ui/healthview.js',
   'src/ui/install.js',
   'src/ui/lab.js',
   'src/ui/measure.js',
+  'src/ui/projector.js',
   'src/ui/room3d.js',
   'src/ui/selftest.js',
   'src/ui/sos.js',
