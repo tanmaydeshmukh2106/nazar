@@ -48,7 +48,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', sayName: '', ageMonths: null, stage: 'crawler', lang: 'hi', phraseHi: callText('hi'), phraseEn: callText('en'),
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null, liveView: false, recordings: 'off', simRec: 'snaps', aloneS: 60,
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, demoPair: null, join: null, liveView: false, recordings: 'off', simRec: 'snaps', aloneS: 60,
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -409,9 +409,12 @@ async function loadScript(src) {
 }
 
 // The guardian's pairing code and relay key, made once and kept, so paired phones find it again after a restart.
+// The demo room has its own, so a code shown on a projector or filmed for a video never opens the home's guardian.
+const pairKey = () => (A.mode === 'sim' ? 'demoPair' : 'pair');
 function pairing() {
-  if (!settings.pair?.code || !settings.pair?.key) { settings.pair = { code: newCode(), key: newKey() }; save(); }
-  return settings.pair;
+  const k = pairKey();
+  if (!settings[k]?.code || !settings[k]?.key) { settings[k] = { code: newCode(), key: newKey() }; save(); }
+  return settings[k];
 }
 // What the heartbeat tells family phones every 10 s.
 function heartbeat() {
@@ -481,7 +484,7 @@ async function newPairCode(box, big) {
   if (!confirm('Make a new pairing code? Phones paired now are unlinked and need the new code.')) return;
   // A link still starting belongs to the old code: forget it, so the next start uses the new one.
   A.host?.stop(); A.host = null; A.hostStarting = null;
-  settings.pair = null; pairing();
+  settings[pairKey()] = null; pairing();
   renderPhones();
   try { await renderPairBox(await ensureHost(), box, big); } catch (e) { toast('Pairing is unavailable', String(e.message || e.type || e)); }
 }
@@ -546,7 +549,7 @@ function startSim(id = '') {
   buildSettings(); renderFamilyCard(); resize();
   $('#capText').textContent = 'Press start to begin.';
   // A phone paired with the demo room stays linked when the tour restarts.
-  if (A.relink && settings.pair?.code) ensureHost().catch(() => {});
+  if (A.relink && settings.demoPair?.code) ensureHost().catch(() => {});
   A.relink = false;
   const go = () => { $('#gate').hidden = true; A.sim.start(simHooks); run(); };
   if (voice.unlocked) go();
