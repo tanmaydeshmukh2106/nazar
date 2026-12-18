@@ -1180,7 +1180,9 @@ function renderLive() {
     // Out of view can itself be the alarm (the main door): then the card says so.
     let facts = !c && snap?.status.level === 'escalate' ? snap.status.detail : 'No child in view, so every hazard is quiet.';
     const napHold = c && eng.nap.voiceOff;
-    if (napHold) facts = `${snap.status.detail} Dangers elsewhere count once ${name} is off the bed.`;
+    // During an SOS the card gives its reason (a thud, a fall or both) instead of the nearest hazard.
+    if (snap?.status.level === 'sos') facts = snap.status.detail;
+    else if (napHold) facts = `${snap.status.detail} Dangers elsewhere count once ${name} is off the bed.`;
     else if (c) {
       // The same explanation the alerts carry, then what the severity was weighted by.
       facts = sentence(s.why, name);
