@@ -2,6 +2,7 @@
 // "Does it open and close?", then "Close it, then tap Closed", then "Now open it, then tap Open". Three pictures of
 // each state, taken while nobody stands in front of it. Untaught, or whenever Nazar cannot tell, it counts as open.
 import { TEACHABLE } from '../hazardstate.js';
+import { labelOf } from '../engine.js';
 import * as D from '../draw.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -27,10 +28,12 @@ export class TeachDoor {
     return `Now open the ${t}, then tap Open.`;
   }
 
+  // Back steps back inside teaching; from the first question it returns to the list of dangers.
   foot() {
-    if (this.phase === 'ask') return { main: 'Yes', alt: 'No', onMain: () => this.go('closed'), onAlt: () => this.stop() };
+    if (this.phase === 'ask') return { main: 'Yes', alt: 'No', onMain: () => this.go('closed'), onAlt: () => this.stop(), onBack: () => this.stop() };
     const label = this.phase === 'closed' ? 'Closed' : 'Open';
-    return { main: this.busy ? 'Looking' : label, disabled: this.busy, alt: 'Not now', onMain: () => this.shoot(), onAlt: () => this.stop() };
+    return { main: this.busy ? 'Looking' : label, disabled: this.busy, alt: 'Not now', onMain: () => this.shoot(), onAlt: () => this.stop(),
+      onBack: () => { this.busy = false; if (this.phase === 'open') { this.closed = null; this.go('closed'); } else this.go('ask'); } };
   }
 
   body() {
@@ -42,14 +45,14 @@ export class TeachDoor {
   }
 
   async shoot() {
-    const H = this.h, doors = H.doors(), z = this.z, t = thingOf(z);
+    const H = this.h, doors = H.doors(), z = this.z, t = thingOf(z), phase = this.phase;
     this.busy = true; this.msgBad = false;
     this.msg = doors.emb.ready ? 'Hold still.' : 'Getting the picture model ready.';
     this.s.render();
     let shots;
     try { shots = await doors.capture(H.video(), z, box => H.blocked(box)); }
-    catch { if (this.z === z) { this.msgBad = true; this.msg = `The picture model could not load. The ${t} counts as open.`; this.busy = false; this.s.render(); } return; }
-    if (this.z !== z) return;
+    catch { if (this.z === z && this.phase === phase) { this.msgBad = true; this.msg = `The picture model could not load. The ${t} counts as open.`; this.busy = false; this.s.render(); } return; }
+    if (this.z !== z || this.phase !== phase) return; // the parent went back or left meanwhile
     this.busy = false;
     if (shots.length < 3) { this.msgBad = true; this.msg = `Someone is in front of the ${t}. Step aside, then tap again.`; this.s.render(); return; }
     if (this.phase === 'closed') { this.closed = shots; this.go('open'); return; }
@@ -63,7 +66,7 @@ export class TeachDoor {
     this.s.render();
   }
 
-  draw(ctx, vp) { if (this.z) D.drawDrag(ctx, vp, this.z, this.z.kind); }
+  draw(ctx, vp) { if (this.z) D.drawCandidate(ctx, vp, { box: this.z, outline: this.z.outline }, labelOf(this.z)); }
   // No pill over the view while teaching: the step text says it, and the pill would hide the hazard's label.
   hint() { return ''; }
 }

@@ -2,20 +2,18 @@
 // One instruction and one main action per step, Back on every step after the first, and it resumes where the
 // parent left off. The camera view sits beside (or above) the steps; this module draws its own aids on it and
 // takes the taps meant for it. main.js passes a small host object with everything the steps need.
-import { HAZARDS, COCO_HAZARD } from '../config.js';
 import { labelOf } from '../engine.js';
 import { LightMeter, lightVerdict } from '../perception/light.js';
 import { MeasureStep } from './measure.js';
-import { TeachDoor, teachable } from './teach.js';
-import * as D from '../draw.js';
+import { HazardStep } from './hazards.js';
+import { TeachDoor } from './teach.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 export const STEPS = [
   { id: 'place', name: 'Place', say: 'Put the phone high in a corner, charging, so it sees the floor and every danger.' },
   { id: 'measure', name: 'Measure', say: 'How tall are you? Then walk to the far side of the room and back.' },
-  { id: 'hazards', name: 'Hazards', say: 'Mark each danger: choose what it is, then drag a box over it.' },
+  { id: 'hazards', name: 'Hazards', say: 'Tap each danger once.' },
   { id: 'child', name: 'Child', say: 'What is your child called? Then choose the voice Nazar uses.' },
   { id: 'family', name: 'Family', say: 'Scan this code with each family phone.' },
   { id: 'test', name: 'Test', say: 'Let’s check everything once.' },
@@ -39,17 +37,24 @@ export class Setup {
     this.lastTick = 0;
     this.famSeen = -1;
     this.ms = new MeasureStep(this);
+    this.hz = new HazardStep(this);
     this.teach = new TeachDoor(this);
     this.reset();
   }
 
-  reset() { this.drawKind = null; this.drag = null; this.proposals = []; this.scanMsg = ''; this.bigCode = false; this.teach.stop(true); }
+  reset() { this.bigCode = false; this.teach.stop(true); }
   get id() { return STEPS[this.step].id; }
-  // The frozen camera frame the Measure step shows its result on, if any.
-  get frozen() { return this.isOpen && this.id === 'measure' ? this.ms.frozen : null; }
+  // The still camera frame a step shows instead of the live view, if any: the walk result, or the room picture the
+  // Hazards step is marked on (live while a door is taught, since the parent opens and closes it).
+  get frozen() {
+    if (!this.isOpen) return null;
+    if (this.id === 'measure') return this.ms.frozen;
+    if (this.id === 'hazards' && !this.teach.active) return this.hz.frozen;
+    return null;
+  }
   title() {
     if (this.id === 'measure') return this.ms.title();
-    if (this.id === 'hazards' && this.teach.active) return this.teach.title();
+    if (this.id === 'hazards') return this.teach.active ? this.teach.title() : this.hz.title();
     return STEPS[this.step].say;
   }
 
@@ -67,15 +72,18 @@ export class Setup {
     if (!this.isOpen) return;
     this.isOpen = false;
     this.ms.leave();
+    this.hz.leave();
     this.reset();
     this.h.showSetup(false);
   }
 
   go(n) {
     if (this.id === 'measure') this.ms.leave();
+    if (this.id === 'hazards') this.hz.leave();
     this.step = Math.max(0, Math.min(STEPS.length - 1, n));
     this.reset();
     if (this.id === 'measure') this.ms.enter(this.only);
+    if (this.id === 'hazards') this.hz.enter();
     if (!this.h.settings.setupDone) { this.h.settings.setupStep = this.step; this.h.save(); }
     this.render();
     if (this.h.settings.guide) this.h.speak(this.title());
@@ -106,7 +114,7 @@ export class Setup {
       <div class="setup-body">${this.body(s.id)}</div>
       <div class="setup-foot">
         <button class="btn primary big" id="suMain" ${f.disabled ? 'disabled' : ''}>${esc(f.main)}</button>
-        <div class="setup-alt">${this.only ? '<button class="btn text" id="suCancel">Cancel</button>' : this.step ? '<button class="btn text" id="suBack">Back</button>' : '<span></span>'}${f.alt ? `<button class="btn text" id="suAlt">${esc(f.alt)}</button>` : ''}</div>
+        <div class="setup-alt">${f.onBack || (this.step && !this.only) ? '<button class="btn text" id="suBack">Back</button>' : this.only ? '<button class="btn text" id="suCancel">Cancel</button>' : '<span></span>'}${f.alt ? `<button class="btn text" id="suAlt">${esc(f.alt)}</button>` : ''}</div>
       </div>
     </div>`;
     this.wire(s.id, f);
@@ -118,10 +126,7 @@ export class Setup {
     const id = STEPS[this.step].id, H = this.h;
     if (id === 'place') return { main: this.only ? 'Done' : 'It’s in place', alt: this.backCams().length > 1 ? 'Wider view' : '', onMain: () => this.next(), onAlt: () => this.widerView() };
     if (id === 'measure') return this.ms.foot();
-    if (id === 'hazards') {
-      if (this.teach.active) return this.teach.foot();
-      return { main: 'Done', disabled: !H.zones().length, alt: 'Scan the room', onMain: () => this.next(), onAlt: () => this.scanRoom() };
-    }
+    if (id === 'hazards') return this.teach.active ? this.teach.foot() : this.hz.foot();
     if (id === 'child') return { main: this.only ? 'Done' : 'Next', onMain: () => this.next() };
     if (id === 'family') return { main: this.only ? 'Done' : 'Next', alt: this.bigCode ? 'Show the QR code' : 'Show the code', onMain: () => this.next(), onAlt: () => { this.bigCode = !this.bigCode; this.render(); } };
     return { main: 'Start guarding', alt: 'Test the voice', onMain: () => this.finish(), onAlt: () => H.testVoice() };
@@ -135,19 +140,7 @@ export class Setup {
         ${H.cams().length > 1 ? `<label class="field"><span>Camera</span><select id="suCam">${this.camOptions()}</select></label>` : ''}`;
     }
     if (id === 'measure') return this.ms.body();
-    if (id === 'hazards') {
-      if (this.teach.active) return this.teach.body();
-      const zones = H.zones(), doors = H.doors();
-      const item = z => {
-        const can = teachable(z), taught = can && doors?.taught(z.id);
-        return `<li><span>${esc(labelOf(z))}${taught ? ' <span class="muted sm">knows open and closed</span>' : ''}</span>
-          <span class="zbtns">${can ? `<button data-teach="${esc(z.id)}">${taught ? 'Teach again' : 'Teach open and closed'}</button>` : ''}<button data-del="${esc(z.id)}">Remove</button></span></li>`;
-      };
-      return `<div class="kinds">${Object.entries(HAZARDS).map(([k, h]) => `<button class="kind ${this.drawKind === k ? 'on' : ''}" data-k="${k}" aria-pressed="${this.drawKind === k}">${esc(h.label)}</button>`).join('')}</div>
-        ${this.scanMsg ? `<p class="sm t2">${esc(this.scanMsg)}</p>` : ''}
-        ${this.proposals.length ? `<ul class="zlist">${this.proposals.map((p, i) => `<li><span>${i + 1}. ${esc(HAZARDS[p.kind].label)} <span class="muted sm">(${esc(p.label)}, ${Math.round(p.score * 100)} %)</span></span><button data-add="${i}">Add</button></li>`).join('')}</ul>` : ''}
-        <ul class="zlist">${zones.map(item).join('') || '<li class="muted">No dangers marked yet.</li>'}</ul>`;
-    }
+    if (id === 'hazards') return this.teach.active ? this.teach.body() : this.hz.body();
     if (id === 'child') return '<div class="set-group" id="suChild"></div>';
     if (id === 'family') {
       return `<div id="suPair"><p class="sm t2">Getting a code...</p></div><ul class="checks" id="suFam"></ul>
@@ -160,7 +153,7 @@ export class Setup {
     const H = this.h, el = H.el, q = s => el.querySelector(s);
     q('#suMain').onclick = () => f.onMain?.();
     if (q('#suAlt')) q('#suAlt').onclick = () => f.onAlt();
-    if (q('#suBack')) q('#suBack').onclick = () => this.go(this.step - 1);
+    if (q('#suBack')) q('#suBack').onclick = () => (f.onBack ? f.onBack() : this.go(this.step - 1));
     if (q('#suCancel')) q('#suCancel').onclick = () => this.close();
     q('#suGuide').onclick = () => {
       H.settings.guide = !H.settings.guide; H.save();
@@ -168,19 +161,7 @@ export class Setup {
       if (H.settings.guide) H.speak(STEPS[this.step].say);
     };
     if (q('#suCam')) q('#suCam').onchange = e => H.switchCamera(e.target.value).then(() => this.render());
-    el.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { this.drawKind = this.drawKind === b.dataset.k ? null : b.dataset.k; this.render(); }; });
-    el.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => { H.removeZone(b.dataset.del); this.render(); }; });
-    el.querySelectorAll('[data-teach]').forEach(b => { b.onclick = () => { const z = H.zones().find(z => z.id === b.dataset.teach); if (z) this.teach.start(z); }; });
-    el.querySelectorAll('[data-add]').forEach(b => {
-      b.onclick = () => {
-        const p = this.proposals[+b.dataset.add];
-        if (!p) return;
-        const z = { id: 'z' + Date.now().toString(36), kind: p.kind, x0: p.box.x0, y0: p.box.y0, x1: p.box.x1, y1: Math.min(1, p.box.y1 + 0.02) };
-        H.addZone(z);
-        this.proposals.splice(+b.dataset.add, 1);
-        if (teachable(z)) this.teach.start(z); else this.render();
-      };
-    });
+    if (id === 'hazards' && !this.teach.active) this.hz.wire(el);
     if (id === 'measure') this.ms.wire(el);
     if (id === 'child') H.childVoice(q('#suChild'));
     if (id === 'family') {
@@ -260,37 +241,12 @@ export class Setup {
     this.render();
   }
 
-  // ---------------------------------------------------------------- hazards
-
-  async scanRoom() {
-    const H = this.h;
-    this.scanMsg = 'Loading the object model...'; this.render();
-    try { await H.vision().ensureDetector(); } catch { this.scanMsg = 'Could not load the object model.'; this.render(); return; }
-    this.scanMsg = 'Looking around the room...'; this.render();
-    const found = new Map();
-    for (let i = 0; i < 6; i++) {
-      try {
-        for (const o of H.vision().objects(H.video())) {
-          const kind = COCO_HAZARD[o.label];
-          if (!kind || o.score < 0.35) continue;
-          const prev = found.get(o.label);
-          if (!prev || prev.score < o.score) found.set(o.label, { ...o, kind });
-        }
-      } catch {}
-      await sleep(150);
-    }
-    if (!this.isOpen || STEPS[this.step].id !== 'hazards') return;
-    this.proposals = [...found.values()];
-    this.scanMsg = this.proposals.length ? `Found ${this.proposals.length}. Add the ones that are real dangers.` : 'Nothing recognised. Mark the dangers by hand.';
-    this.render();
-  }
-
   // ---------------------------------------------------------------- the camera view
 
   // Returns 'capture' when the view should keep the pointer (dragging), true when the tap was used.
   pointerDown(p) {
     const id = STEPS[this.step].id;
-    if (id === 'hazards' && this.drawKind && !this.teach.active) { this.drag = { x0: p.u, y0: p.v, x1: p.u, y1: p.v }; return 'capture'; }
+    if (id === 'hazards' && !this.teach.active) return this.hz.pointerDown(p);
     if (id === 'measure') return this.ms.pointerDown(p);
     return false;
   }
@@ -298,34 +254,19 @@ export class Setup {
   // Pose landmarks of every processed frame while setup is open.
   onPose(lists, now) { if (this.isOpen && this.id === 'measure') this.ms.onPose(lists, now); }
 
-  pointerMove(p) { if (this.drag && p) { this.drag.x1 = p.u; this.drag.y1 = p.v; } }
+  pointerMove(p) { if (this.id === 'hazards' && !this.teach.active) this.hz.pointerMove(p); }
 
-  pointerUp() {
-    if (!this.drag) return;
-    const r = this.drag; this.drag = null;
-    const z = { id: 'z' + Date.now().toString(36), kind: this.drawKind, x0: Math.min(r.x0, r.x1), y0: Math.min(r.y0, r.y1), x1: Math.max(r.x0, r.x1), y1: Math.max(r.y0, r.y1) };
-    if (z.x1 - z.x0 > 0.02 && z.y1 - z.y0 > 0.02) {
-      this.h.addZone(z); this.drawKind = null;
-      if (teachable(z)) this.teach.start(z); else this.render();
-    }
-  }
+  pointerUp() { if (this.id === 'hazards' && !this.teach.active) this.hz.pointerUp(); }
 
   draw(ctx, vp) {
     const id = STEPS[this.step].id;
     if (id === 'measure') this.ms.draw(ctx, vp);
-    if (id === 'hazards') {
-      if (this.teach.active) { this.teach.draw(ctx, vp); return; }
-      if (this.proposals.length) D.drawProposals(ctx, vp, this.proposals);
-      if (this.drag) D.drawDrag(ctx, vp, this.drag, this.drawKind);
-    }
+    if (id === 'hazards') { if (this.teach.active) this.teach.draw(ctx, vp); else this.hz.draw(ctx, vp); }
   }
 
   hint() {
     const id = STEPS[this.step].id;
-    if (id === 'hazards') {
-      if (this.teach.active) return this.teach.hint();
-      return this.drawKind ? `Drag a box over the ${HAZARDS[this.drawKind].label.toLowerCase()}` : 'Choose what the danger is, then drag over it';
-    }
+    if (id === 'hazards') return this.teach.active ? this.teach.hint() : this.hz.hint();
     if (id === 'measure') return this.ms.hint();
     return '';
   }

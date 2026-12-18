@@ -42,15 +42,20 @@ export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
     const st = stateOf ? stateOf(z.id) : null, state = st?.state || 'watch';
     const rgb = STATE_RGB[state] || STATE_RGB.watch;
     const x = X(vp, z.x0), y = Y(vp, z.y0), w = (z.x1 - z.x0) * vp.w, h = (z.y1 - z.y0) * vp.h;
+    // The outline from tap to outline when there is one, else the box.
+    ctx.beginPath();
+    if (z.outline?.length > 2) { z.outline.forEach(([u, v], i) => (i ? ctx.lineTo(X(vp, u), Y(vp, v)) : ctx.moveTo(X(vp, u), Y(vp, v)))); ctx.closePath(); }
+    else ctx.rect(x, y, w, h);
     ctx.fillStyle = `rgba(${rgb},${state === 'watch' ? 0.06 : state === 'notice' ? 0.16 : 0.24})`;
-    ctx.fillRect(x, y, w, h);
+    ctx.fill();
     ctx.setLineDash(state === 'watch' ? [6, 5] : []);
     ctx.strokeStyle = `rgba(${rgb},${state === 'watch' ? 0.75 : 1})`; ctx.lineWidth = state === 'watch' ? 1.5 : 2.5;
-    ctx.strokeRect(x, y, w, h);
+    ctx.stroke();
     ctx.setLineDash([]);
-    // The floor edge the risk engine measures to.
+    // The floor edge the risk engine measures to: the floor line of a wall item, else the bottom of the box.
+    const L = z.floorLine || { x0: z.x0, y0: z.y1, x1: z.x1, y1: z.y1 };
     ctx.strokeStyle = `rgba(${rgb},1)`; ctx.lineWidth = 4; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(x, y + h); ctx.lineTo(x + w, y + h); ctx.stroke(); ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(X(vp, L.x0), Y(vp, L.y0)); ctx.lineTo(X(vp, L.x1), Y(vp, L.y1)); ctx.stroke(); ctx.lineCap = 'butt';
     const label = z.label || HAZARDS[z.kind]?.label || 'Zone';
     let text = label;
     // A taught door's state: open, closed, or not sure (counted as open).
@@ -61,12 +66,46 @@ export function drawZones(ctx, vp, zones, stateOf, opts = {}) {
   }
 }
 
+// The thing a tap picked, before the parent says what it is.
+export function drawCandidate(ctx, vp, c, label = '') {
+  ctx.beginPath();
+  if (c.outline?.length > 2) { c.outline.forEach(([u, v], i) => (i ? ctx.lineTo(X(vp, u), Y(vp, v)) : ctx.moveTo(X(vp, u), Y(vp, v)))); ctx.closePath(); }
+  else ctx.rect(X(vp, c.box.x0), Y(vp, c.box.y0), (c.box.x1 - c.box.x0) * vp.w, (c.box.y1 - c.box.y0) * vp.h);
+  ctx.fillStyle = 'rgba(236,238,240,0.18)'; ctx.fill();
+  ctx.strokeStyle = COLORS.text; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+  if (label) chip(ctx, X(vp, c.box.x0), Math.max(vp.y + 22, Y(vp, c.box.y0) - 4), label, COLORS.text, COLORS.ink);
+}
+
+// The floor line of a wall item, with a handle at each end to drag.
+export function drawFloorLine(ctx, vp, L) {
+  const a = [X(vp, L.x0), Y(vp, L.y0)], b = [X(vp, L.x1), Y(vp, L.y1)];
+  ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 7; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+  ctx.strokeStyle = COLORS.text; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke(); ctx.lineCap = 'butt';
+  for (const [x, y] of [a, b]) {
+    ctx.fillStyle = COLORS.text; ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = COLORS.ink; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // Below the line, so it never covers the hazard's own label above it.
+  chip(ctx, Math.min(a[0], b[0]) - 9, Math.max(a[1], b[1]) + 34, 'Floor', COLORS.text, COLORS.ink, 11);
+}
+
 export function drawDrag(ctx, vp, r, kind) {
   const x = X(vp, Math.min(r.x0, r.x1)), y = Y(vp, Math.min(r.y0, r.y1));
   const w = Math.abs(r.x1 - r.x0) * vp.w, h = Math.abs(r.y1 - r.y0) * vp.h;
   ctx.fillStyle = 'rgba(236,238,240,0.10)'; ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = COLORS.text; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.strokeRect(x, y, w, h); ctx.setLineDash([]);
-  chip(ctx, x, Math.max(vp.y + 22, y - 4), HAZARDS[kind]?.label || 'Zone', COLORS.text, COLORS.ink);
+  if (HAZARDS[kind]) chip(ctx, x, Math.max(vp.y + 22, y - 4), HAZARDS[kind].label, COLORS.text, COLORS.ink);
+}
+
+// A turning ring where the parent tapped, while the outline is worked out.
+export function drawBusy(ctx, vp, p, now) {
+  const x = X(vp, p.u), y = Y(vp, p.v), a = (now / 180) % (Math.PI * 2);
+  ctx.lineWidth = 5; ctx.strokeStyle = COLORS.ink;
+  ctx.beginPath(); ctx.arc(x, y, 16, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 3; ctx.strokeStyle = COLORS.text;
+  ctx.beginPath(); ctx.arc(x, y, 16, a, a + Math.PI * 1.4); ctx.stroke();
 }
 
 export function drawProposals(ctx, vp, props) {
