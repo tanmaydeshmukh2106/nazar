@@ -52,7 +52,7 @@ export function phoneLine(p, now) {
 const HEALTH = {
   ok: 'Guardian OK', sim: 'Simulation running', setup: 'Guardian is being set up', nocamera: 'Guardian camera is off', paused: 'Guardian is paused',
   covered: 'Guardian camera is covered', dark: 'Too dark for the guardian to see', stalled: 'Guardian camera is restarting',
-  moved: 'Guardian phone moved', batteryLow: 'Guardian battery low', batteryCritical: 'Guardian battery very low', hot: 'Guardian phone is hot',
+  moved: 'Guardian phone moved', held: 'Guarding paused for 10 minutes', batteryLow: 'Guardian battery low', batteryCritical: 'Guardian battery very low', hot: 'Guardian phone is hot',
 };
 const CALM = new Set(['ok', 'sim']);
 

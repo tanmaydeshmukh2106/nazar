@@ -64,7 +64,7 @@ const A = {
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
   tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
-  startedAt: 0, restarts: 0, bench: new Bench(),
+  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(),
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
 const canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -108,7 +108,7 @@ function initPipeline() {
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
     lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 },
-    startedAt: performance.now(), restarts: 0, bench: new Bench() });
+    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench() });
   perf.clear();
 }
 
@@ -154,7 +154,8 @@ function loop(t) {
     }
   } else if (A.videoReady) {
     const now = performance.now();
-    if (A.governor.due(now)) { A.governor.mark(now); process(now); }
+    // Paused by an adult: no frames are processed, and the watchdog is told the camera is fine.
+    if (A.governor.due(now)) { A.governor.mark(now); if (held()) A.lastFrameAt = now; else process(now); }
   }
   if (!A.running) return;
   if (t - A.lastDraw > 32) { A.lastDraw = t; draw(); }
@@ -410,7 +411,7 @@ function pairing() {
 function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
   return {
-    health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : A.camHealth?.health.word || 'ok',
+    health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : held() ? 'held' : A.camHealth?.health.word || 'ok',
     fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: recMode() !== 'off',
     nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: watcher()?.name ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
@@ -1063,10 +1064,24 @@ const guardView = new GuardView({
   },
   onCamera: () => guardView.show(false),
   onHealth: () => { guardView.menu(false); healthView.show(true); },
+  onPause: () => holdGuard(!held()),
   onSetup: () => { guardView.show(false); if (A.mode === 'live') setup.open(); },
   onStop: () => { guardView.show(false); location.hash = '#/'; },
 });
 $('#gvBtn').onclick = () => guardView.show(true);
+// Pause for 10 minutes (bath time, a parent playing on the floor): live rooms only. The family is told both ways,
+// and guarding starts again by itself.
+const HOLD_MS = 10 * 60000;
+const held = () => A.mode === 'live' && performance.now() < A.holdUntil;
+function holdGuard(on) {
+  A.holdUntil = on ? performance.now() + HOLD_MS : 0;
+  clearTimeout(A.holdT);
+  if (on) A.holdT = setTimeout(() => { if (A.mode === 'live' && A.holdUntil) holdGuard(false); }, HOLD_MS);
+  feed('info', on ? 'Guarding paused for 10 minutes' : 'Guarding again');
+  sendFamily({ level: 'info', title: on ? 'Guarding paused for 10 minutes' : 'Guarding again', body: on ? 'An adult paused the guardian phone. It starts again by itself.' : '' }, true);
+  A.host?.send(A.host.heartbeat());
+}
+
 // The health screen (DESIGN 4.6): live timings, or a 10 s benchmark once one has run.
 const healthView = new HealthView({
   onBench: () => { perf.clear(['voice']); A.bench.start(performance.now()); healthTick(true); },
@@ -1133,6 +1148,7 @@ function exportReport() {
 function guardScreen(st, snap) {
   if (A.mode === 'live' && !setup.isOpen && !A.gvShown) { A.gvShown = true; guardView.show(true); }
   if (!guardView.on) return;
+  guardView.pauseItem(A.mode === 'live', held());
   const facts = [];
   if (A.governor?.fps) facts.push(`${Math.round(A.governor.fps)} fps`);
   if (!$('#chipBattery').hidden) facts.push($('#chipBattery').textContent);
@@ -1186,6 +1202,7 @@ function ui() {
   const snap = A.snap, g = A.governor;
   let st;
   if (A.mode === 'live' && setup.isOpen) st = { level: 'idle', title: 'Setting up', detail: 'Guarding starts when setup is done.' };
+  else if (held()) st = { level: 'notice', title: 'Paused', detail: `Guarding is off for ${Math.ceil((A.holdUntil - performance.now()) / 60000)} more min. It starts again by itself.` };
   else if (A.mode === 'live' && A.camHealth && !A.camHealth.health.seeing) { const c = A.camHealth.health.list()[0]; st = { level: 'escalate', title: c.title, detail: c.detail }; }
   else st = snap?.status || { level: 'idle', title: A.mode === 'sim' ? 'Watching' : 'Starting', detail: A.mode === 'sim' ? 'The room is empty.' : '' };
   setStatus(st);

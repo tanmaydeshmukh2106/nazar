@@ -56,6 +56,9 @@ test('the family status line says how the guardian is', () => {
   assert.equal(low.level, 'notice');
   assert.equal(low.detail, 'Battery 15%, not charging.');
   assert.equal(guardianLine({ health: 'setup' }, { state: 'ok', agoS: 1 }).text, 'Guardian is being set up, 1 s ago');
+  const held = guardianLine({ health: 'held' }, { state: 'ok', agoS: 3 });
+  assert.equal(held.text, 'Guarding paused for 10 minutes, 3 s ago');
+  assert.equal(held.level, 'notice');
   const sim = guardianLine({ health: 'sim' }, { state: 'ok', agoS: 3 });
   assert.deepEqual([sim.level, sim.text], ['calm', 'Simulation running, 3 s ago']);
   const late = guardianLine({ health: 'ok' }, { state: 'late', agoS: 30 });
