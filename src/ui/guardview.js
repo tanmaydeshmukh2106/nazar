@@ -12,7 +12,7 @@ const FLOOD = { voice: 'Ruko!', escalate: 'Nobody has answered', sos: 'SOS' };
 const DIM_MS = 30000, PRESS_MS = 600;
 
 export class GuardView {
-  // h: { onHere(), onCamera(), onHealth(), onPause(), onSetup(), onStop() }
+  // h: { onHere(), onCamera(), onHealth(), onProjector(), onPause(), onSetup(), onStop() }
   constructor(h) {
     this.h = h; this.on = false; this.lastAlertAt = 0; this.hereAt = 0; this.key = '';
     const el = this.el = document.createElement('div');
@@ -21,7 +21,7 @@ export class GuardView {
       <div class="gv-mid" aria-live="polite"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-word"></div><p class="gv-line"></p></div>
       <ul class="gv-facts"></ul>
       <div class="gv-flood" hidden role="alert"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-fword"></div><div class="gv-hz"></div><p class="gv-fline"></p><button class="btn gv-here">I’m here</button></div>
-      <div class="gv-sheet" hidden role="menu"><button role="menuitem" data-a="camera">Show camera</button><button role="menuitem" data-a="health">Health</button><button role="menuitem" data-a="pause" hidden>Pause for 10 minutes</button><button role="menuitem" data-a="setup">Setup</button><button role="menuitem" data-a="stop">Stop guarding</button><button role="menuitem" data-a="close">Close</button></div>`;
+      <div class="gv-sheet" hidden role="menu"><button role="menuitem" data-a="camera">Show camera</button><button role="menuitem" data-a="health">Health</button><button role="menuitem" data-a="projector">Projector view</button><button role="menuitem" data-a="pause" hidden>Pause for 10 minutes</button><button role="menuitem" data-a="setup">Setup</button><button role="menuitem" data-a="stop">Stop guarding</button><button role="menuitem" data-a="close">Close</button></div>`;
     document.body.appendChild(el);
     const $ = s => el.querySelector(s);
     this.$ = $;
@@ -30,7 +30,7 @@ export class GuardView {
     $('.gv-sheet').onclick = e => {
       const a = e.target.dataset?.a; if (!a) return;
       this.menu(false);
-      if (a === 'camera') this.h.onCamera(); else if (a === 'health') this.h.onHealth(); else if (a === 'pause') this.h.onPause(); else if (a === 'setup') this.h.onSetup(); else if (a === 'stop') this.h.onStop();
+      if (a === 'camera') this.h.onCamera(); else if (a === 'health') this.h.onHealth(); else if (a === 'projector') this.h.onProjector(); else if (a === 'pause') this.h.onPause(); else if (a === 'setup') this.h.onSetup(); else if (a === 'stop') this.h.onStop();
     };
     // Any touch wakes the screen; a long press anywhere opens the menu.
     el.addEventListener('pointerdown', () => { this.wake(); clearTimeout(this.pressT); this.pressT = setTimeout(() => this.menu(true), PRESS_MS); });

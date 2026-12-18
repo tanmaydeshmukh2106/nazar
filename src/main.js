@@ -30,6 +30,7 @@ import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
 import { loadRoom3D } from './ui/room3d.js';
 import { GuardView } from './ui/guardview.js';
 import { HealthView } from './ui/healthview.js';
+import { ProjectorView } from './ui/projector.js';
 import { perf, Bench, uptimeText } from './perf.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
@@ -457,10 +458,12 @@ $('#pairBtn').onclick = async () => {
   $('#pairBtn').disabled = false;
 };
 
+async function qrImg(link, cell = 4) {
+  try { await loadScript(QR_LIB); const q = window.qrcode(0, 'M'); q.addData(link); q.make(); return `<img alt="QR code to join" src="${q.createDataURL(cell, 0)}">`; } catch { return ''; }
+}
 async function renderPairBox(code, box = $('#pairBox'), big = false) {
   const link = pairLink(`${location.origin}${location.pathname}`, code, pairing().key);
-  let qr = '';
-  try { await loadScript(QR_LIB); const q = window.qrcode(0, 'M'); q.addData(link); q.make(); qr = `<img alt="QR code to join" src="${q.createDataURL(4, 0)}">`; } catch {}
+  const qr = await qrImg(link);
   box.innerHTML = big
     ? `<p class="micro">Pairing code</p><p class="bigcode">${esc(code)}</p><p class="sm t2">On the family phone, open Nazar, choose “Join as a family phone” and type this code.</p>`
     : `<div class="pair"><div class="qr">${qr}</div><div><div class="micro">Pairing code</div><div class="code">${esc(code)}</div><p>Scan with another phone, or open Nazar on it and choose “Join as a family phone”.</p><p class="mono">${esc(link)}</p><button class="btn text" data-newcode>New code</button></div></div>`;
@@ -1064,6 +1067,7 @@ const guardView = new GuardView({
   },
   onCamera: () => guardView.show(false),
   onHealth: () => { guardView.menu(false); healthView.show(true); },
+  onProjector: () => { guardView.menu(false); openProjector(); },
   onPause: () => holdGuard(!held()),
   onSetup: () => { guardView.show(false); if (A.mode === 'live') setup.open(); },
   onStop: () => { guardView.show(false); location.hash = '#/'; },
@@ -1129,6 +1133,34 @@ function healthTick(force) {
   A.hvAt = now;
   healthView.render(healthData());
 }
+// Projector view (DESIGN 4.7): the room's state for a screen across the room, with a QR code to join.
+const projector = new ProjectorView({});
+$('#pjBtn').onclick = openProjector;
+function openProjector() {
+  projector.show(true);
+  projector.join({ note: 'Getting a code' });
+  ensureHost()
+    .then(async code => projector.join({ qr: await qrImg(pairLink(`${location.origin}${location.pathname}`, code, pairing().key), 6), code }))
+    .catch(() => projector.join({ note: 'Pairing is unavailable here' }));
+}
+function projectorTick(st, snap) {
+  if (!projector.on) return;
+  D.drawFloorMap(projector.map, A.floor, A.zones, id => A.engine.state(id), snap, A.tracker.tracks);
+  const ev = A.recorder.events.filter(e => e.kind === 'zone');
+  const back = ev.filter(e => e.voice && /Stopped|Turned back/.test(e.outcome || '')).length;
+  const s = perf.summary(), med = k => s[k]?.median || 0, ms = med('pose') + med('track') + med('risk');
+  const msText = ms >= 1 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`;
+  const fps = Math.round(A.governor?.fps || 0);
+  projector.update({
+    st, R: snap?.top?.s?.R ?? 0, now: performance.now(),
+    tiles: [[ev.length, 'near misses today'], [back, 'turned back by the voice'], [fmtMin(A.engine.stats.aloneMs / 60000), 'alone, no adult in reach']],
+    feed: A.famFeed,
+    foot: A.mode === 'sim'
+      ? `Demo room on this computer: ${fps} fps, ${msText} per frame for tracking and risk. No server sees video.`
+      : `On this phone: ${fps} fps, ${msText} per frame. No server sees video.`,
+  });
+}
+
 // Numbers only: no pictures, no names. A file on this phone, shared only if the parent chooses to.
 function exportReport() {
   const d = healthData(), at = new Date();
@@ -1208,6 +1240,7 @@ function ui() {
   setStatus(st);
   guardScreen(st, snap);
   healthTick();
+  projectorTick(st, snap);
   const hc = A.mode === 'live' ? A.camHealth?.health.list().find(c => c.level === 'notice') : null;
   $('#chipHealth').hidden = !hc;
   if (hc) { $('#chipHealth').textContent = hc.title; $('#chipHealth').className = 'chip st-notice'; }

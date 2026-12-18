@@ -664,6 +664,44 @@ a { color: var(--text); text-underline-offset: 3px; }
 .hv-note { margin: 0; color: var(--text-3); font-size: 13px; }
 @media (max-width: 560px) { .hv-rows { grid-template-columns: 1fr; gap: 2px; } .hv-rows dd { margin-bottom: 8px; } .hv-tiles { grid-template-columns: 1fr 1fr; } .hv-tiles dd { font-size: 18px; } }
 
+/* Projector view (DESIGN 4.7) */
+.pj { position: fixed; inset: 0; z-index: 75; display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: var(--s5); padding: var(--s6) var(--s6) var(--s4); background: var(--ink-0); color: var(--text); }
+.pj-main { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: var(--s4); min-height: 0; }
+.pj-word { font-size: clamp(36px, 5.5vw, 84px); font-weight: 800; letter-spacing: -.02em; line-height: 1.02; }
+.pj.lvl-calm .pj-word, .pj.lvl-watch .pj-word { color: var(--calm); }
+.pj.lvl-notice .pj-word { color: var(--notice); }
+.pj.lvl-voice .pj-word { color: var(--voice); }
+.pj.lvl-escalate .pj-word, .pj.lvl-sos .pj-word { color: var(--escalate); }
+.pj-line { margin: var(--s2) 0 0; font-size: clamp(16px, 1.7vw, 26px); color: var(--text-2); max-width: 40ch; }
+.pj-map { width: 100%; height: 100%; min-height: 160px; border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--ink-1); }
+.pj-tr { display: grid; gap: var(--s1); }
+.pj-trace { width: 100%; height: 72px; border-bottom: 1px solid var(--line-2); }
+.pj-side { display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: var(--s4); min-height: 0; }
+.pj-join { display: flex; gap: var(--s4); align-items: center; padding: var(--s4); border: 1px solid var(--line); border-radius: var(--r-panel); background: var(--ink-1); }
+.pj-qr img { display: block; width: clamp(112px, 11vw, 176px); height: auto; image-rendering: pixelated; background: #fff; padding: 8px; border-radius: 6px; }
+.pj-qr:empty { display: none; }
+.pj-jt { margin: 0; font-size: clamp(15px, 1.4vw, 20px); font-weight: 600; }
+.pj-code { margin: var(--s2) 0 0; color: var(--text-2); font-size: clamp(14px, 1.3vw, 20px); letter-spacing: .06em; }
+.pj-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 0; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; }
+.pj-tiles div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 4px; padding: var(--s3); background: var(--ink-1); }
+.pj-tiles dd { margin: 0; font-size: clamp(22px, 2.6vw, 40px); font-weight: 700; font-variant-numeric: tabular-nums; }
+.pj-tiles dt { color: var(--text-3); font-size: 13px; }
+.pj-feed { list-style: none; margin: 0; padding: 0; overflow: hidden; display: grid; align-content: start; gap: var(--s2); }
+.pj-feed li { display: grid; grid-template-columns: auto 1fr; gap: var(--s3); padding: var(--s2) 0 var(--s2) var(--s3); border-left: 3px solid var(--line-2); font-size: clamp(14px, 1.2vw, 18px); }
+.pj-feed li .mono { color: var(--text-3); font-size: .85em; }
+.pj-feed .lv-notice { border-left-color: var(--notice); }
+.pj-feed .lv-voice { border-left-color: var(--voice); }
+.pj-feed .lv-escalate, .pj-feed .lv-sos, .pj-feed .lv-urgent { border-left-color: var(--escalate); }
+.pj-feed .lv-ack, .pj-feed .lv-clear { border-left-color: var(--calm); }
+.pj-feed .pj-empty { border-left-color: var(--line); color: var(--text-3); grid-template-columns: 1fr; }
+.pj-foot { grid-column: 1 / -1; color: var(--text-3); font-size: 13px; border-top: 1px solid var(--line); padding-top: var(--s3); }
+.pj-close { position: absolute; top: var(--s3); right: var(--s3); border-color: transparent; color: var(--text-3); }
+@media (orientation: portrait), (max-width: 700px) {
+  .pj { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; overflow-y: auto; padding: var(--s5) var(--s4) var(--s4); }
+  .pj-main, .pj-side { grid-template-rows: auto; }
+  .pj-map { height: 260px; }
+}
+
 /* Large text (200 %) on a narrow phone: long labels wrap instead of running off the screen. */
 @media (max-width: 360px) {
   .btn { white-space: normal; text-align: center; padding-block: 6px; }
