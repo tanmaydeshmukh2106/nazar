@@ -2,14 +2,13 @@
 // stick-figure view, alerts with the reason, and "I'm going" so two people do not run. Where the person is (at
 // home or away) decides who gets notices. host: { settings, save, voice }.
 import { FamilyClient, cleanCode } from '../family.js';
-import { guardianState, guardianLine } from '../pairing.js';
+import { guardianState, guardianLine, alertUi, agoText, ringDue } from '../pairing.js';
 import { FAMILY_JOINTS, FAMILY_BONES } from '../config.js';
 import * as D from '../draw.js';
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CONN = { idle: 'Not connected', connecting: 'Connecting', open: 'Connected', missing: 'Guardian not found, retrying', closed: 'Reconnecting', error: 'Connection problem' };
-const BUZZ = { notice: [150], voice: [300, 120, 300, 120, 300], escalate: [800, 200, 800, 200, 800], sos: [800, 200, 800, 200, 800] };
 
 export class FamilyPhone {
   constructor(host) {
@@ -43,7 +42,7 @@ export class FamilyPhone {
   leave() {
     this.fc?.close(); this.fc = null;
     const f = this.f;
-    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); }
+    if (f) { cancelAnimationFrame(f.raf); clearInterval(f.tick); clearTimeout(f.slow); clearInterval(f.ringT); clearTimeout(f.doneT); }
     this.f = null;
     $('#famAlert').hidden = true;
   }
@@ -158,24 +157,43 @@ export class FamilyPhone {
       return;
     }
     if (m.eventId) f.seen.add(m.eventId);
+    m.rx = Date.now();
     this.add(m);
-    if (BUZZ[m.level] && m.ring !== false) {
-      this.show(m, true);
-      this.h.voice.chime(m.level === 'notice' ? 'notice' : m.level === 'voice' ? 'voice' : 'sos');
-      this.h.voice.vibrate(BUZZ[m.level]);
-    }
+    if (alertUi(m.level) && m.ring !== false) this.show(m, true);
   }
 
+  // Sound and vibration for the alert on screen; escalate and SOS repeat until someone answers.
+  ring(first) {
+    const f = this.f, m = f?.active, ui = m && alertUi(m.level);
+    if (!ui) return;
+    const now = Date.now();
+    $('#faAgo').textContent = agoText(m.rx, now);
+    if (!first && !ringDue(ui, m.rx, f.rangAt, now)) return;
+    f.rangAt = now;
+    this.h.voice.chime(ui.chime);
+    this.h.voice.vibrate(ui.buzz);
+  }
+
+  // An alert (act: with "I'm going"), or a message with OK. Notices are a banner; the rest take the whole screen.
   show(m, act) {
-    if (this.f) this.f.active = act ? m : null;
+    const f = this.f, ui = alertUi(m.level);
+    if (f) { f.active = act ? m : null; clearInterval(f.ringT); clearTimeout(f.doneT); }
     const el = $('#famAlert');
-    el.hidden = false; el.className = 'fam-alert l-' + m.level;
+    el.hidden = false; el.className = 'fam-alert l-' + m.level + (act && ui && !ui.takeover ? ' banner' : '');
+    $('#faWord').textContent = ui?.word || 'Nazar';
+    $('#faAgo').textContent = '';
     $('#faTitle').textContent = m.title; $('#faBody').textContent = m.body || '';
     $('#faGo').hidden = !act;
+    $('#faDismiss').hidden = false;
     $('#faDismiss').textContent = act ? 'Dismiss' : 'OK';
     $('#faDismiss').className = act ? 'btn ghost' : 'btn primary big';
+    if (act && f) { this.ring(true); f.ringT = setInterval(() => this.ring(false), 1000); }
   }
-  hide() { $('#famAlert').hidden = true; if (this.f) this.f.active = null; }
+  hide() {
+    $('#famAlert').hidden = true;
+    const f = this.f;
+    if (f) { f.active = null; clearInterval(f.ringT); clearTimeout(f.doneT); }
+  }
 
   going() {
     const f = this.f;
@@ -183,7 +201,15 @@ export class FamilyPhone {
     const sent = !!this.fc?.send({ type: 'ack', by: f.name, eventId: f.active?.eventId });
     f.going = sent ? { level: 'ack', title: 'You are going', body: 'Telling the other phones.', at: Date.now() } : null;
     this.add(f.going || { level: 'escalate', title: 'Not sent', body: 'This phone has lost its link to the guardian, so the other phones may still be alerted.', at: Date.now() });
-    this.hide();
+    if (!sent) { this.hide(); return; }
+    // The ringing stops; the card says so for a moment, then goes.
+    clearInterval(f.ringT); f.active = null;
+    const el = $('#famAlert');
+    el.className = 'fam-alert l-ack';
+    $('#faWord').textContent = 'Going'; $('#faAgo').textContent = '';
+    $('#faTitle').textContent = 'You’re going'; $('#faBody').textContent = 'The other phones were told.';
+    $('#faGo').hidden = true; $('#faDismiss').hidden = true;
+    f.doneT = setTimeout(() => this.hide(), 2500);
   }
 
   add(m) {

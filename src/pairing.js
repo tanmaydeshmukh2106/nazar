@@ -68,3 +68,23 @@ export function guardianLine(hb, st) {
   const level = low || (hb?.health && !CALM.has(hb.health)) ? 'notice' : 'calm';
   return { level, text: `${health}, ${st.agoS} s ago`, detail: battery };
 }
+
+// How a family phone shows an alert (FEATURES C1): a banner for a notice, the whole screen for the rest. Escalate
+// and SOS ring again every 5 s until someone answers, for at most 5 minutes.
+export const ALERT_UI = {
+  notice: { word: 'Notice', takeover: false, buzz: [200], chime: 'notice', repeatMs: 0 },
+  voice: { word: 'Nazar spoke', takeover: true, buzz: [300, 100, 300], chime: 'voice', repeatMs: 0 },
+  escalate: { word: 'Check now', takeover: true, buzz: [600, 200, 600, 200, 600], chime: 'sos', repeatMs: 5000 },
+  sos: { word: 'SOS', takeover: true, buzz: [600, 200, 600, 200, 600], chime: 'sos', repeatMs: 5000 },
+};
+export const RING_MAX_MS = 5 * 60 * 1000;
+export const alertUi = level => ALERT_UI[level] || null;
+// "4 s ago", "2 min ago", from this phone's own clock (the guardian's clock may differ).
+export function agoText(rx, now) {
+  const s = Math.max(0, Math.round((now - rx) / 1000));
+  return s < 60 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`;
+}
+// Whether a takeover should ring again now.
+export function ringDue(ui, rx, lastRing, now) {
+  return !!ui?.repeatMs && now - rx < RING_MAX_MS && now - lastRing >= ui.repeatMs;
+}

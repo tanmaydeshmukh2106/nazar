@@ -64,3 +64,18 @@ test('the family status line says how the guardian is', () => {
   assert.deepEqual([off.level, off.text], ['escalate', 'Guardian offline']);
   assert.equal(guardianLine(null, { state: 'ok', agoS: 3 }).detail, '', 'no battery reading');
 });
+
+test('family alert presentation: banner for notices, takeover and repeat ring for urgent levels', async () => {
+  const { alertUi, agoText, ringDue, RING_MAX_MS } = await import('../src/pairing.js');
+  assert.equal(alertUi('notice').takeover, false);
+  for (const l of ['voice', 'escalate', 'sos']) assert.equal(alertUi(l).takeover, true);
+  assert.equal(alertUi('info'), null);
+  assert.equal(agoText(1000, 4400), '3 s ago');
+  assert.equal(agoText(5000, 1000), '0 s ago');
+  assert.equal(agoText(0, 125000), '2 min ago');
+  const esc = alertUi('escalate');
+  assert.equal(ringDue(esc, 0, 0, 4999), false);
+  assert.equal(ringDue(esc, 0, 0, 5000), true);
+  assert.equal(ringDue(esc, 0, RING_MAX_MS - 10, RING_MAX_MS + 6000), false);
+  assert.equal(ringDue(alertUi('voice'), 0, 0, 60000), false);
+});
