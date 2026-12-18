@@ -1,5 +1,6 @@
-// Family phones: alerts, "I'm going" and a live stick-figure view.
-// The prototype pairs browsers with WebRTC (PeerJS); the Android design uses Bluetooth and Wi-Fi Direct.
+// Family phones: alerts, "I'm going" and a live stick-figure view, linked phone to phone with WebRTC (PeerJS).
+// The guardian keeps its code, so paired phones find it again after a restart; it sends a heartbeat every 10 s.
+import { HEARTBEAT, recipients } from './pairing.js';
 
 const PEERJS = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
 const PREFIX = 'nazar-guard-';
@@ -24,57 +25,102 @@ export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)
 export const cleanCode = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6);
 
 export class FamilyHost {
-  constructor() { this.peer = null; this.conns = new Map(); this.code = null; this.h = {}; this.ready = false; }
+  constructor() {
+    this.peer = null; this.conns = new Map(); this.code = null; this.h = {}; this.ready = false; this.stopped = false;
+    this.version = 0; this.beat = 0;
+  }
 
-  async start(h, tries = 0) {
-    this.h = h;
+  // Starts the link under `code`. After a reload or a dropped connection the old id can stay taken for a while,
+  // so a taken id is tried again every 5 s for up to 2 minutes. h: onJoin, onLeave, onMessage, onChange, onWait,
+  // onError, heartbeat() (the guardian's state for the heartbeat).
+  async start(h, code = newCode(), tries = 0) {
+    this.h = h; this.code = code;
     const Peer = await loadPeer();
-    this.code = newCode();
     return new Promise((resolve, reject) => {
-      const peer = new Peer(PREFIX + this.code, { debug: 0 });
+      const peer = new Peer(PREFIX + code, { debug: 0 });
       this.peer = peer;
-      peer.on('open', () => { this.ready = true; resolve(this.code); });
+      peer.on('open', () => {
+        this.ready = true;
+        clearInterval(this.beat);
+        this.beat = setInterval(() => this.send(this.heartbeat()), HEARTBEAT.everyMs);
+        resolve(code);
+      });
       peer.on('connection', conn => this._accept(conn));
       peer.on('disconnected', () => { try { if (!peer.destroyed) peer.reconnect(); } catch {} });
       peer.on('error', err => {
-        if (err.type === 'unavailable-id' && tries < 3) { try { peer.destroy(); } catch {} this.start(h, tries + 1).then(resolve, reject); }
+        if (err.type === 'unavailable-id' && !this.ready && tries < 24) {
+          try { peer.destroy(); } catch {}
+          h.onWait?.(tries + 1);
+          setTimeout(() => { if (this.stopped) reject(new Error('stopped')); else this.start(h, code, tries + 1).then(resolve, reject); }, 5000);
+        }
         else if (!this.ready) reject(err);
         else h.onError?.(err);
       });
     });
   }
 
+  heartbeat() { return { type: 'hb', at: Date.now(), ...(this.h.heartbeat?.() || {}) }; }
+  changed() { this.version++; this.h.onChange?.(); }
+
   // One link per family phone: a phone that dials again replaces its old link, so nothing arrives twice,
   // and the old link closing later does not remove the new one.
   _accept(conn) {
     conn.on('open', () => {
-      const old = this.conns.get(conn.peer);
-      const entry = { conn, name: (conn.metadata && conn.metadata.name) || 'Family phone' };
+      const old = this.conns.get(conn.peer), meta = conn.metadata || {};
+      const entry = { conn, name: String(meta.name || 'Family phone').slice(0, 24), presence: meta.presence === 'away' ? 'away' : 'home', rtt: null, testAt: null };
       this.conns.set(conn.peer, entry);
       if (old && old.conn !== conn) { try { old.conn.close(); } catch {} }
       else this.h.onJoin?.(entry);
+      this.to(entry, this.heartbeat());
+      this.changed();
     });
-    conn.on('data', msg => { const e = this.conns.get(conn.peer); if (e?.conn === conn) this.h.onMessage?.(msg, e); });
+    conn.on('data', msg => {
+      const e = this.conns.get(conn.peer);
+      if (e?.conn !== conn || !msg || typeof msg !== 'object') return;
+      if (msg.type === 'presence') { e.presence = msg.presence === 'away' ? 'away' : 'home'; this.changed(); return; }
+      if (msg.type === 'test-ack') { if (msg.id === this.testId && e.testAt != null && e.rtt == null) { e.rtt = Date.now() - e.testAt; this.changed(); } return; }
+      this.h.onMessage?.(msg, e);
+    });
     conn.on('close', () => {
       const e = this.conns.get(conn.peer);
       if (e?.conn !== conn) return;
       this.conns.delete(conn.peer);
       this.h.onLeave?.(e);
+      this.changed();
     });
     conn.on('error', () => {});
   }
 
-  send(msg) { for (const { conn } of this.conns.values()) if (conn.open) { try { conn.send(msg); } catch {} } }
+  to(e, msg) { if (e.conn.open) { try { e.conn.send(msg); } catch {} } }
+  send(msg) { for (const e of this.conns.values()) this.to(e, msg); }
+  // Alerts go by presence: see recipients() in pairing.js.
+  sendAlert(al) { for (const e of recipients(al.level, [...this.conns.values()])) this.to(e, { type: 'alert', ...al }); }
+  // A test alert to every phone; each answers at once, and phones() then holds its round trip in ms.
+  test() {
+    this.testId = 't' + Date.now().toString(36);
+    const at = Date.now();
+    for (const e of this.conns.values()) { e.rtt = null; e.testAt = at; }
+    this.send({ type: 'test', id: this.testId, at });
+    this.changed();
+  }
   get count() { return this.conns.size; }
   names() { return [...this.conns.values()].map(c => c.name); }
-  stop() { try { this.peer?.destroy(); } catch {} this.peer = null; this.conns.clear(); this.ready = false; }
+  phones() { return [...this.conns.values()].map(({ name, presence, rtt, testAt }) => ({ name, presence, rtt, testAt })); }
+  stop() {
+    this.stopped = true; clearInterval(this.beat);
+    try { this.peer?.destroy(); } catch {}
+    this.peer = null; this.conns.clear(); this.ready = false;
+  }
 }
 
 export class FamilyClient {
-  constructor() { this.peer = null; this.conn = null; this.code = ''; this.name = ''; this.h = {}; this.closed = false; this.retry = null; }
+  constructor() {
+    this.peer = null; this.conn = null; this.code = ''; this.name = ''; this.presence = 'home'; this.h = {};
+    this.closed = false; this.retry = null; this.watch = 0; this.lastAt = null;
+  }
 
-  async connect(code, name, h) {
-    this.code = code; this.name = name; this.h = h; this.closed = false;
+  async connect(code, name, h, presence = 'home') {
+    this.code = code; this.name = name; this.h = h; this.presence = presence; this.closed = false;
     const Peer = await loadPeer();
     await new Promise((resolve, reject) => {
       const peer = new Peer({ debug: 0 });
@@ -88,6 +134,7 @@ export class FamilyClient {
       });
     });
     this._dial();
+    this.watchdog();
   }
 
   // Only the newest link counts: an older one that opens late is closed and its messages are ignored.
@@ -98,22 +145,36 @@ export class FamilyClient {
     this.conn = null;
     try { prev?.close(); } catch {}
     this.h.onStatus?.('connecting');
-    const conn = this.peer.connect(PREFIX + this.code, { reliable: true, metadata: { name: this.name } });
+    const conn = this.peer.connect(PREFIX + this.code, { reliable: true, metadata: { name: this.name, presence: this.presence } });
     this.conn = conn;
     const live = () => this.conn === conn;
     const timer = setTimeout(() => { if (live() && !conn.open) this._later(); }, 9000);
     conn.on('open', () => {
       clearTimeout(timer);
       if (!live()) { try { conn.close(); } catch {} return; }
+      this.lastAt = Date.now();
       this.h.onStatus?.('open');
       try { conn.send({ type: 'join', name: this.name }); } catch {}
     });
-    conn.on('data', m => { if (live()) this.h.onMessage?.(m); });
+    conn.on('data', m => {
+      if (!live()) return;
+      this.lastAt = Date.now();
+      if (m?.type === 'test') { try { conn.send({ type: 'test-ack', id: m.id }); } catch {} }
+      this.h.onMessage?.(m);
+    });
     conn.on('close', () => { clearTimeout(timer); if (live()) { this.h.onStatus?.('closed'); this._later(); } });
     conn.on('error', () => {});
   }
 
   _later() { if (this.closed) return; clearTimeout(this.retry); this.retry = setTimeout(() => this._dial(), 3000); }
-  send(m) { try { if (this.conn?.open) this.conn.send(m); } catch {} }
-  close() { this.closed = true; clearTimeout(this.retry); try { this.peer?.destroy(); } catch {} this.peer = null; }
+  send(m) { try { if (this.conn?.open) { this.conn.send(m); return true; } } catch {} return false; }
+  setPresence(p) { this.presence = p === 'away' ? 'away' : 'home'; this.send({ type: 'presence', presence: this.presence }); }
+  // An open link that has gone quiet for 40 s (no heartbeat) is dialled again.
+  watchdog() {
+    clearInterval(this.watch);
+    this.watch = setInterval(() => {
+      if (!this.closed && this.conn?.open && this.lastAt != null && Date.now() - this.lastAt > HEARTBEAT.offlineMs) this._dial();
+    }, 5000);
+  }
+  close() { this.closed = true; clearTimeout(this.retry); clearInterval(this.watch); try { this.peer?.destroy(); } catch {} this.peer = null; }
 }
