@@ -1078,6 +1078,10 @@ $('#gvBtn').onclick = () => guardView.show(true);
 const HOLD_MS = 10 * 60000;
 const held = () => A.mode === 'live' && performance.now() < A.holdUntil;
 function holdGuard(on) {
+  if (on) {
+    A.engine?.pause(clockNow());
+    if (A.goneEv) { sendFamily({ level: 'clear', eventId: A.goneEv, title: 'Guarding paused by an adult', body: 'An adult paused the guardian phone.' }, true); A.goneEv = null; }
+  }
   A.holdUntil = on ? performance.now() + HOLD_MS : 0;
   clearTimeout(A.holdT);
   if (on) A.holdT = setTimeout(() => { if (A.mode === 'live' && A.holdUntil) holdGuard(false); }, HOLD_MS);

@@ -5,10 +5,11 @@ import { Floor } from '../src/floor.js';
 import { toPerson, Tracker } from '../src/scene.js';
 import { Engine } from '../src/engine.js';
 import { upVector } from '../src/posture.js';
+import { SCENARIOS } from '../src/scenarios.js';
 
 // The demo room's people, run through the real tracker and risk engine at 30 frames a second.
-function room() {
-  const sim = new Sim(), floor = new Floor(), events = [];
+function room(zones) {
+  const sim = new Sim(zones ? { ...SCENARIOS[0], zones } : undefined), floor = new Floor(), events = [];
   floor.setCamera(sim.cam, sim.aspect, 'walk');
   const engine = new Engine(e => events.push(e)), tracker = new Tracker();
   tracker.place = (t, p, fp) => engine.place(t, p, fp);
@@ -122,4 +123,22 @@ test('"I’m here" on the guardian phone holds the alone notice while it lasts',
   r.engine.here(r.at());
   r.play(62, () => ({ child: { x: 0.2, z: 2.6 } }));
   assert.ok(!r.events.some(e => e.type === 'alone'), `events: ${types(r.events)}`);
+});
+
+test('pausing ends the open alert, and a sighting at the open main door from before it rings nobody', () => {
+  const run = pause => {
+    const r = room(['balcony', 'stove', 'water', 'exit']);
+    r.engine.setFactor('sim-exit', 1, 'open');
+    r.play(4, () => ({ child: { x: 2.6, z: 2.35 } }));
+    const open = r.events.some(e => e.type === 'start' && e.zone.kind === 'exit');
+    if (pause) r.engine.pause(r.at());
+    const end = r.events.find(e => e.type === 'end' && e.zone.kind === 'exit');
+    r.play(12, () => ({ child: { x: 2.6, z: 2.35, visible: false } }));
+    return { open, end: end?.outcome, gone: r.events.some(e => e.type === 'gone-out') };
+  };
+  const kept = run(false), paused = run(true);
+  assert.equal(kept.open, true);
+  assert.equal(kept.gone, true);
+  assert.equal(paused.end, 'Guarding paused by an adult');
+  assert.equal(paused.gone, false);
 });

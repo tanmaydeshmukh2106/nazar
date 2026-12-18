@@ -101,6 +101,20 @@ export class Engine {
   state(id) { return this.zs.get(id); }
   setNap(on, now = this.now) { this.nap.set(on, now); }
   here(now) { this.sup.here(now); }
+  // An adult paused guarding (a live room, 10 minutes, nothing is processed meanwhile). Every open alert ends now,
+  // with that as its outcome, and nothing seen before the pause counts after it: no "gone out" from a stale
+  // sighting at the main door, no SOS from an old thud, no alone notice carried over.
+  pause(now) {
+    for (const z of this.zones) {
+      const s = this.zs.get(z.id);
+      if (!s) continue;
+      if (s.state !== 'watch' || s.pendingEnd != null) this.emit({ type: 'end', zone: z, s, label: labelOf(z), now, outcome: 'Guarding paused by an adult' });
+      Object.assign(s, { state: 'watch', pendingEnd: null, activeSince: null, aboveSince: null, overVoice: 0 });
+    }
+    this.exits = new ExitWatch(); this.falls = new FallWatch(); this.alone.reset();
+    this.snd.armed = false;
+    this.stats.aloneRun = 0; this.stats.last = null;
+  }
   // After the voice: true while the child has not turned back and the hazard is still at the voice level.
   stillGoing(id) { const s = this.zs.get(id); return !!s && s.voiced && !s.turnedBack && s.state === 'voice'; }
 
