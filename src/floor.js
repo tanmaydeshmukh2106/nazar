@@ -139,10 +139,39 @@ export class Floor {
     return { u: r.a, v: r.b };
   }
 
+  // The image point on the floor straight below an image point that is heightM above the floor. Needs the camera
+  // model (walk or assumed; not the A4 sheet): the ray through (u, v) meets the floor at P, and the point heightM up
+  // on the same ray lies at (H - h) / H of the way from the camera to P.
+  below(u, v, heightM) {
+    const Hc = this.cam?.heightM;
+    if (!Hc || heightM >= Hc) return null;
+    const P = this.toFloor(u, v);
+    if (!P) return null;
+    const k = (Hc - Math.max(0, heightM)) / Hc;
+    return this.toImage(P.x * k, P.z * k);
+  }
+
   // Image-height units per metre, measured sideways at a floor point.
   scaleAt(x, z) {
     const a = this.toImage(x - 0.25, z), b = this.toImage(x + 0.25, z);
     if (!a || !b) return null;
     return Math.hypot((b.u - a.u) * this.aspect, b.v - a.v) / 0.5;
   }
+}
+
+// A first guess at the floor line of a thing that is usually aboveM above the floor (FEATURES A4): straight below its
+// box when the camera model is known, else half the box height below it. At least minW wide (a socket is tiny), so
+// both ends can be dragged. The parent drags it into place.
+export function floorLineGuess(floor, box, aboveM, minW = 0.08) {
+  const c = x => Math.min(1, Math.max(0, x));
+  let a = floor?.below?.(box.x0, box.y1, aboveM), b = floor?.below?.(box.x1, box.y1, aboveM);
+  if (!(a && b && a.v >= box.y1 - 1e-3 && b.v >= box.y1 - 1e-3)) {
+    const v = box.y1 + (aboveM > 0 ? 0.5 * (box.y1 - box.y0) : 0);
+    a = { u: box.x0, v }; b = { u: box.x1, v };
+  }
+  if (b.u - a.u < minW) {
+    const m = Math.min(1 - minW / 2, Math.max(minW / 2, (a.u + b.u) / 2));
+    a = { u: m - minW / 2, v: a.v }; b = { u: m + minW / 2, v: b.v };
+  }
+  return { x0: c(a.u), y0: c(a.v), x1: c(b.u), y1: c(b.v) };
 }

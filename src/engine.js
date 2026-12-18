@@ -51,13 +51,15 @@ export class Engine {
   }
   // Scales a hazard's severity, for example 0.1 while a taught door is seen closed. Unset means 1.
   setFactor(id, f) { this.factors.set(id, f); }
-  severity(z, hz) { return hz.S * (this.factors.get(z.id) ?? 1); }
+  severity(z, hz) { return (z.S ?? hz.S) * (this.factors.get(z.id) ?? 1); }
   state(id) { return this.zs.get(id); }
 
+  // Where the hazard meets the floor: its floor line when set (wall items), else the bottom edge of its box.
   segment(z) {
     const f = this.floor;
     if (!f || !f.ready) return null;
-    const a = f.toFloor(z.x0, z.y1), b = f.toFloor(z.x1, z.y1);
+    const L = z.floorLine;
+    const a = L ? f.toFloor(L.x0, L.y0) : f.toFloor(z.x0, z.y1), b = L ? f.toFloor(L.x1, L.y1) : f.toFloor(z.x1, z.y1);
     return a && b ? [a, b] : null;
   }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Floor, A4, solveHomography } from '../src/floor.js';
+import { Floor, A4, solveHomography, floorLineGuess } from '../src/floor.js';
 import { ASPECT, proj, assumedFloor, close } from './helpers.js';
 
 // The demo room's A4 sheet, long side pointing away from the phone.
@@ -62,4 +62,36 @@ test('an assumed camera pose maps floor points back exactly, and the scale shrin
 test('points above the horizon have no floor position', () => {
   const f = assumedFloor();
   assert.equal(f.toFloor(0.5, 0.02), null);
+});
+
+test('the floor straight below a point on a wall is found from its height', () => {
+  const f = assumedFloor();
+  for (const [x, h, z] of [[0.4, 0.9, 5.0], [-1.2, 0.3, 3.0], [0.8, 1.4, 4.0]]) {
+    const p = proj(x, h, z), want = proj(x, 0, z), got = f.below(p.u, p.v, h);
+    close(got.u, want.u, 1e-6); close(got.v, want.v, 1e-6);
+  }
+  assert.equal(f.below(0.5, 0.5, 5), null, 'not above the camera');
+});
+
+test('the first floor line of a window lies where its wall meets the floor', () => {
+  const f = assumedFloor();
+  const sill = [proj(-0.5, 0.9, 5), proj(0.5, 0.9, 5)], top = [proj(-0.5, 2.0, 5), proj(0.5, 2.0, 5)];
+  const box = { x0: Math.min(sill[0].u, top[0].u), x1: Math.max(sill[1].u, top[1].u), y0: top[0].v, y1: sill[0].v };
+  const L = floorLineGuess(f, box, 0.9), a = f.toFloor(L.x0, L.y0), b = f.toFloor(L.x1, L.y1);
+  close(a.z, 5, 0.05); close(b.z, 5, 0.05);
+  assert.ok(a.x < -0.45 && b.x > 0.45, 'at least as wide as the window');
+  // Without a camera model (A4 sheet) it falls back to half the box height below the box.
+  const g = floorLineGuess(null, box, 0.9);
+  close(g.y0, box.y1 + 0.5 * (box.y1 - box.y0), 1e-9);
+  // Something on the floor keeps the bottom of its box.
+  close(floorLineGuess(f, box, 0).y0, box.y1, 1e-6);
+});
+
+test('the first floor line of something small is wide enough to drag both ends, and stays in the picture', () => {
+  const f = assumedFloor(), socket = { x0: 0.50, y0: 0.60, x1: 0.52, y1: 0.63 };
+  const L = floorLineGuess(f, socket, 0.3);
+  close(L.x1 - L.x0, 0.08, 1e-6);
+  close((L.x0 + L.x1) / 2, 0.51, 0.01);
+  const edge = floorLineGuess(null, { x0: 0.0, y0: 0.6, x1: 0.02, y1: 0.63 }, 0.3);
+  close(edge.x0, 0, 1e-9); close(edge.x1, 0.08, 1e-9);
 });

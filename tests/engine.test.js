@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Engine } from '../src/engine.js';
 import { CFG } from '../src/config.js';
-import { assumedFloor, zoneAt, track, close } from './helpers.js';
+import { assumedFloor, zoneAt, track, close, proj } from './helpers.js';
 
 const DT = 1000 / 30;
 
@@ -58,6 +58,30 @@ test('the same approach stays silent while the door is seen closed, and acts aga
   again.eng.setFactor('door', 1);
   approach(again.eng, { events: again.events, untilEvent: ['voice'] });
   assert.ok(again.events.some(e => e.type === 'voice'), 'open again: the voice plays');
+});
+
+test('a wall item is measured from its floor line, not from the bottom of its box', () => {
+  const eng = new Engine(() => {});
+  eng.setFloor(assumedFloor());
+  // A window on the wall at z = 5 m, from 0.9 m to 2.0 m above the floor. Its box bottom seen from the camera lands
+  // on the floor far behind the wall; the floor line is where the wall meets the floor.
+  const box = zoneAt('w', 'window', -0.5, 0.5, 5.0, 2.0), sill = zoneAt('s', 'window', -0.5, 0.5, 5.0, 0.9);
+  const win = { ...box, y1: sill.y0 };
+  const noLine = eng.segment(win);
+  const a = proj(-0.5, 0, 5.0), b = proj(0.5, 0, 5.0), floorLine = { x0: a.u, y0: a.v, x1: b.u, y1: b.v };
+  const withLine = eng.segment({ ...win, floorLine });
+  assert.ok(noLine[0].z > 6, `without a floor line the edge is ${noLine[0].z.toFixed(2)} m away, behind the wall`);
+  close(withLine[0].z, 5.0, 0.05); close(withLine[1].z, 5.0, 0.05);
+  close(withLine[0].x, -0.5, 0.05); close(withLine[1].x, 0.5, 0.05);
+});
+
+test('an Other hazard takes its severity from the zone', () => {
+  const eng = new Engine(() => {});
+  eng.setFloor(assumedFloor());
+  const z = { ...zoneAt('o', 'other', -0.5, 0.5, 4.0), S: 0.3 };
+  eng.setZones([z]);
+  eng.step(0, [track(1, 'child', 0, 2.0)]);
+  close(eng.state('o').S, 0.3, 1e-9);
 });
 
 test('the same approach stays silent while an adult is within reach', () => {
