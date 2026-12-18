@@ -2,6 +2,7 @@
 // Watch -> Notice -> Voice -> Escalate, plus SOS from sound. Only this path can raise an alarm.
 import { CFG, HAZARDS } from './config.js';
 import { Posture, stageFor, heightForAge, placeLifted } from './posture.js';
+import { Supervision } from './supervision.js';
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -19,7 +20,13 @@ function fresh() {
     voiceTimes: [], eventId: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false,
     S: 0, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0,
     contact: false, supervised: false, supReason: '', seg: null, near: null, climbNear: false, escMs: null,
+    adultD: Infinity, distraction: null,
   };
+}
+
+// "may be distracted (doorbell heard)", for an adult who is near the child just after a distraction sound.
+export function distractionWords(cause) {
+  return cause ? `may be distracted (${cause.toLowerCase()} heard)` : 'may be distracted';
 }
 
 export const labelOf = z => z.label || (HAZARDS[z.kind] || HAZARDS.stove).label;
@@ -33,6 +40,7 @@ export class Engine {
     this.floor = null;
     this.up = null;
     this.posture = new Posture();
+    this.sup = new Supervision();
     this.reset();
   }
 
@@ -45,6 +53,7 @@ export class Engine {
     this.ack = null;
     this.climbEv = null;
     this.posture?.reset();
+    this.sup?.reset();
   }
 
   setProfile(p) {
@@ -54,6 +63,8 @@ export class Engine {
   setFloor(f) { this.floor = f; }
   // Up in the camera's frame (posture.js upVector), from the phone's gravity or the measured camera.
   setUp(up) { this.up = up; }
+  // A distraction sound (doorbell, phone, cooker whistle): adults count for less for the next 90 s.
+  distract(now, cause) { this.sup.distract(now, cause); }
   // Tracker hook (Tracker.place): the child's floor point straight below the feet, when they are off the floor.
   place(track, person, fp) { return track.role === 'child' ? placeLifted(fp, this.floor, this.posture.liftFor(person, this.floor, this.up)) : fp; }
   setZones(zones) {
@@ -106,7 +117,7 @@ export class Engine {
     for (const z of this.zones) {
       const s = this.zs.get(z.id), hz = HAZARDS[z.kind] || HAZARDS.stove;
       s.seg = this.segment(z);
-      if (child) this._geometry(z, s, hz, child, at, stage, posture, nearD, waterLive);
+      if (child) this._geometry(z, s, hz, child, at, stage, posture, nearD, waterLive, now);
       else Object.assign(s, { S: this.severity(z, hz), P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0, contact: false, supervised: false, supReason: '', near: null, climbNear: false });
       this._ladder(z, s, now, child);
       if (child && (s.dEff < CFG.governor.nearM || s.eta < CFG.governor.nearEtaS)) near = true;
@@ -121,7 +132,7 @@ export class Engine {
     return { now, child, adults, people: vis.length, nearAdult, nearD, stage, posture, liftM: child ? this.posture.liftM : null, reaching, top, near, status, waterLive };
   }
 
-  _geometry(z, s, hz, child, cf, stage, posture, nearD, waterLive) {
+  _geometry(z, s, hz, child, cf, stage, posture, nearD, waterLive, now) {
     const R = CFG.reach, PR = CFG.pReach;
     let dFloor, nearPt = null;
     if (cf && s.seg) { nearPt = nearestOnSeg(cf, s.seg[0], s.seg[1]); dFloor = dist(cf, nearPt); }
@@ -145,14 +156,13 @@ export class Engine {
     const climbNear = posture === 'climb' && CFG.climb.kinds.includes(z.kind) && dFloor <= CFG.climb.nearM;
     if (climbNear) P = 1;
     const A = hz.A[stage] ?? 1;
-    // An adult counts if within reach, or able to get to the child before the child reaches the hazard.
-    let supervised = false, supReason = '';
-    if (nearD <= R.adultReachM) { supervised = true; supReason = 'reach'; }
-    else if (isFinite(nearD) && isFinite(eta) && nearD / R.adultSpeed + R.adultReactS <= eta) { supervised = true; supReason = 'intercept'; }
-    // A child in an adult's arms is with that adult: never an alarm.
-    if (posture === 'carried') { supervised = true; supReason = 'carried'; }
-    const G = posture === 'carried' ? 0 : supervised ? R.supervisedG : 1, S = this.severity(z, hz);
-    Object.assign(s, { S, P, A, G, Rraw: S * P * A, R: S * P * A * G, dFloor, dEff, eta, vToward, contact, supervised, supReason, near: nearPt, climbNear });
+    // An adult counts if within reach, or able to get to the child before the child reaches the hazard; less so
+    // just after a distraction sound. A child in an adult's arms is with that adult: never an alarm.
+    const sup = this.sup.judge(now, nearD, eta, posture), G = sup.G, S = this.severity(z, hz);
+    // Name the distraction when it changed the answer: the adult would have counted fully without it.
+    const distraction = sup.distracted && this.sup.judge(now, nearD, eta, posture, true).supervised ? this.sup.cause : null;
+    Object.assign(s, { S, P, A, G, Rraw: S * P * A, R: S * P * A * G, dFloor, dEff, eta, vToward, contact,
+      supervised: sup.supervised, supReason: sup.reason, near: nearPt, climbNear, adultD: nearD, distraction });
   }
 
   _ladder(z, s, now, child) {
@@ -172,7 +182,7 @@ export class Engine {
         Object.assign(s, { activeSince: now, escalated: false, acked: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false });
         this.stats.notices++;
         s.escMs = s.climbNear ? CFG.climb.escalateMs : L.escalateMs;
-        this.emit({ type: 'start', zone: z, s, label, now, eta: s.eta, dEff: s.dEff, climb: s.climbNear });
+        this.emit({ type: 'start', zone: z, s, label, now, eta: s.eta, dEff: s.dEff, climb: s.climbNear, distraction: s.distraction });
       }
     }
     const lastVoice = s.voiceTimes.length ? s.voiceTimes[s.voiceTimes.length - 1] : -Infinity;
@@ -290,13 +300,14 @@ export class Engine {
     };
     if (top && top.s.state === 'notice') return {
       level: 'notice', title: `Heading to the ${labelOf(top.z)}`, zoneId: top.z.id,
-      detail: `${isFinite(top.s.eta) && top.s.eta > 0 ? `About ${top.s.eta.toFixed(1)} s away.` : 'Very close.'} ${top.s.acked ? `${top.s.acked} is going.` : 'Nobody in reach. Nearest family phone alerted.'}`,
+      detail: `${isFinite(top.s.eta) && top.s.eta > 0 ? `About ${top.s.eta.toFixed(1)} s away.` : 'Very close.'} ${top.s.acked ? `${top.s.acked} is going.` : top.s.distraction ? `An adult is near, but ${distractionWords(top.s.distraction)}. Nearest family phone alerted.` : 'Nobody in reach. Nearest family phone alerted.'}`,
     };
     if (posture === 'climb') return nearD <= CFG.reach.adultReachM
       ? { level: 'calm', title: 'Adult in reach', detail: `${name} is climbing, and an adult can step in. Staying silent.` }
       : { level: 'notice', title: `${name} is climbing`, detail: 'Not next to a window, balcony door or stairs. Nearest family phone alerted.' };
     if (waterLive && child && !(nearD <= CFG.reach.adultReachM)) return { level: 'notice', title: 'Running water heard', detail: `${name} is in the room with no adult in reach.` };
     if (shadow) return { level: 'calm', title: 'Adult in reach', detail: `${name} is close to a hazard, but an adult can step in. Staying silent.` };
+    if (child && this.sup.distracted(now)) return { level: 'watch', title: 'Watching more closely', detail: `${this.sup.cause} heard. Watching more closely for ${this.sup.leftS(now)} s.` };
     if (child) {
       const withAdult = nearD <= CFG.reach.adultReachM;
       return { level: 'watch', title: 'Watching', detail: withAdult ? `${name} is with an adult.` : adults.length && isFinite(nearD) ? `${name} is in view. Nearest adult ${nearD.toFixed(1)} m away.` : `${name} is in view, with no adult nearby.` };

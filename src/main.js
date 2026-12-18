@@ -3,7 +3,7 @@ import { CFG, HAZARDS, STAGES, COCO_HAZARD, FAMILY_JOINTS } from './config.js';
 import { Floor } from './floor.js';
 import { toPerson, Tracker } from './scene.js';
 import { upVector, POSTURE_WORDS } from './posture.js';
-import { Engine, Governor, labelOf } from './engine.js';
+import { Engine, Governor, labelOf, distractionWords } from './engine.js';
 import { Recorder } from './recorder.js';
 import { Advisor, fmtMin } from './advisor.js';
 import { Voice } from './voice.js';
@@ -183,7 +183,7 @@ function onEngine(a) {
       a.s.eventId = ev.id;
       sendFamily(a.climb
         ? { level: 'notice', title: `${name} is climbing next to the ${a.label}`, body: 'Nobody in reach.', eventId: ev.id }
-        : { level: 'notice', title: `${name} is heading to the ${a.label}`, body: isFinite(a.eta) && a.eta > 0 ? `About ${a.eta.toFixed(1)} s away. Nobody in reach.` : 'Very close, and nobody in reach.', eventId: ev.id });
+        : { level: 'notice', title: `${name} is heading to the ${a.label}`, body: `${isFinite(a.eta) && a.eta > 0 ? `About ${a.eta.toFixed(1)} s away.` : 'Very close.'} ${a.distraction ? `An adult is near, but ${distractionWords(a.distraction)}.` : 'Nobody in reach.'}`, eventId: ev.id });
       break;
     }
     case 'voice': {
