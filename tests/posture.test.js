@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 import { Floor } from '../src/floor.js';
 import { toPerson } from '../src/scene.js';
-import { upVector, bodyShape, liftOf, shoulderOnFloor, floorBelow, stageFor, heightForAge, Posture, POSTURE, overlap } from '../src/posture.js';
+import { upVector, bodyShape, liftOf, shoulderOnFloor, placeLifted, feetPoint, stageFor, heightForAge, Posture, POSTURE, overlap } from '../src/posture.js';
 
 // The demo room's camera, with its floor known exactly, as after a walk calibration.
 const sim = new Sim(), floor = new Floor();
@@ -54,17 +54,24 @@ test('the feet height above the floor is solved from the floor camera', () => {
     const d = shoulderOnFloor(frame({ pose: 'stand', z }).child, floor);
     assert.ok(Math.abs(d - 0.78 * sim.actors.child.H) < 0.03, `shoulders ${d.toFixed(3)} m at ${z} m`);
     // Lifted feet are placed back on the floor where the same feet stand unlifted (a raised foot reads further away).
-    const base = floorBelow(frame({ pose: 'stand', z }).child, floor, 0);
+    const onFloor = f => { const p = feetPoint(f.pts); return floor.toFloor(p.x, p.y); };
+    const base = onFloor(frame({ pose: 'stand', z }).child);
     for (const lift of [0, 0.3, 0.45, 0.7]) {
       const f = frame({ pose: 'stand', z, lift }).child, L = liftOf(f, floor, d);
       assert.ok(Math.abs(L - lift) < 0.05, `lift ${lift} at ${z} m read as ${L.toFixed(3)}`);
-      const below = floorBelow(f, floor, L);
+      const below = placeLifted(onFloor(f), floor, L);
       assert.ok(Math.hypot(below.x - base.x, below.z - base.z) < 0.15, `lift ${lift} at ${z} m placed at ${below.x.toFixed(2)}, ${below.z.toFixed(2)}`);
     }
   }
   const sheet = new Floor();
   sheet.setSheet(sim.sheetPoints(), sim.aspect);
   assert.equal(liftOf(frame({ pose: 'stand' }).child, sheet, 0.66), null);
+  // Small lifts change nothing; the correction fades in between 5 and 10 cm.
+  const p = { x: 1, z: 4 };
+  assert.equal(placeLifted(p, floor, 0.04), p);
+  assert.ok(Math.abs(placeLifted(p, floor, 0.075).z - 4 * (2.2 - 0.05) / 2.2) < 1e-9);
+  assert.ok(Math.abs(placeLifted(p, floor, 0.44).z - 4 * 0.8) < 1e-9);
+  assert.equal(placeLifted(p, sheet, 0.44), p);
 });
 
 // Runs a posture over `secs` seconds at 15 frames a second; `at(t)` sets the scene.

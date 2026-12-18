@@ -57,7 +57,9 @@ function heightM(t, floor) {
 }
 
 export class Tracker {
-  constructor() { this.tracks = []; this.nextId = 1; this.childId = null; this.manual = false; }
+  // place(track, person, floorPoint): an optional hook that moves a floor point, used to put a child whose feet are
+  // off the floor (on a chair, in someone's arms) straight below them.
+  constructor() { this.tracks = []; this.nextId = 1; this.childId = null; this.manual = false; this.place = null; }
 
   reset() { this.tracks = []; this.childId = null; this.manual = false; }
 
@@ -92,7 +94,8 @@ export class Tracker {
 
   _feed(t, p, now, floor) {
     t.person = p; t.lastSeen = now; t.frames++;
-    const fp = floorPoint(p, floor);
+    let fp = floorPoint(p, floor);
+    if (fp && this.place) fp = this.place(t, p, fp) || fp;
     if (fp) {
       const a = CFG.track.smooth;
       t.floor = t.floor ? { x: t.floor.x + a * (fp.x - t.floor.x), z: t.floor.z + a * (fp.z - t.floor.z) } : fp;

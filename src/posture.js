@@ -98,12 +98,14 @@ export function liftOf(person, floor, shoulderM) {
   return d ? floor.cam.heightM * (1 - shoulderM / d) : null;
 }
 
-// The floor point straight below lifted feet: the feet ray meets the floor (Hcam / (Hcam - lift)) times further out.
-export function floorBelow(person, floor, liftM) {
-  const r = rays(person, floor);
-  if (!r) return null;
-  const k = Math.max(0, r.Hcam - liftM) / r.Hcam;
-  return { x: r.F.x * k, z: r.F.z * k };
+// The floor point straight below feet that are liftM above the floor, from the point where the feet ray meets the
+// floor (Hcam / (Hcam - lift) times further out from the camera). Lifts under 5 cm change nothing and the correction
+// fades in up to 10 cm, so a walking child is placed exactly as before and a climbing one does not seem to rush away.
+export function placeLifted(fp, floor, liftM) {
+  const Hcam = floor?.mode === 'walk' ? floor.cam?.heightM : null;
+  if (!fp || !Hcam || liftM == null || liftM <= 0.05) return fp;
+  const L = liftM >= 0.1 ? liftM : (liftM - 0.05) * 2, k = Math.max(0, Hcam - L) / Hcam;
+  return { x: fp.x * k, z: fp.z * k };
 }
 
 // Share of box `a` covered by box `b`.
@@ -142,7 +144,7 @@ export class Posture {
 
   // Forgets the moment-to-moment state; the learned height stays.
   reset() {
-    Object.assign(this, { label: 'unknown', liftM: null, shape: null, floorAt: null, trackId: null,
+    Object.assign(this, { label: 'unknown', liftM: null, shape: null, trackId: null,
       climbSince: null, carrySince: null, stillSince: null, walkSince: null });
   }
   // The guess from age. A guess more than a tenth away drops what was learned (a different child, or a wrong age).
@@ -155,6 +157,12 @@ export class Posture {
   get shoulderM() { return this.learned ? median(this.samples) : POSTURE.shoulderFrac * this.prior; }
   get heightM() { return this.shoulderM / POSTURE.shoulderFrac; }
 
+  // The feet height of an upright person this frame, with this child's shoulder height; null otherwise.
+  liftFor(person, floor, up) {
+    const shape = bodyShape(person.world, up);
+    return shape && shape.deg <= POSTURE.uprightDeg ? liftOf(person, floor, this.shoulderM) : null;
+  }
+
   // { person, speed (m/s), floor, up, adults: [person], now (ms), trackId } -> label
   update(o) {
     const P = POSTURE, now = o.now, person = o.person;
@@ -163,7 +171,6 @@ export class Posture {
     this.shape = shape;
     const upright = !!shape && shape.deg <= P.uprightDeg, flat = !!shape && shape.deg >= P.flatDeg;
     this.liftM = upright ? liftOf(person, o.floor, this.shoulderM) : null;
-    this.floorAt = null;
 
     // Carried: over an adult's torso with the feet raised, or out of view, for half a second.
     const over = !!person.box && (o.adults || []).some(a => { const b = torsoBox(a); return b && overlap(person.box, b) >= P.carryOverlap; });
@@ -183,7 +190,6 @@ export class Posture {
       if (this.climbSince != null && now - this.climbSince >= P.holdMs) label = 'climb';
       else if (shape.hipRise < P.sitRise) label = 'sit';
       else label = o.speed > P.walkSpeed ? 'walk' : 'stand';
-      if (label === 'climb') this.floorAt = floorBelow(person, o.floor, this.liftM);
       if (label === 'walk') {
         this.walkSince ??= now;
         const d = now - this.walkSince >= P.learnWalkMs ? shoulderOnFloor(person, o.floor) : null, guess = P.shoulderFrac * this.prior;

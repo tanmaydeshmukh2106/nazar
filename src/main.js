@@ -92,6 +92,7 @@ function initPipeline() {
   A.governor?.stop();
   A.floor = new Floor(); A.tracker = new Tracker(); A.recorder = new Recorder(); A.governor = new Governor();
   A.engine = new Engine(onEngine); A.engine.setFloor(A.floor);
+  A.tracker.place = (t, p, fp) => A.engine.place(t, p, fp);
   A.advisor = new Advisor({ events: () => A.recorder.events, stats: () => A.engine.stats, profile: () => A.engine.profile, zones: () => A.zones });
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
@@ -180,15 +181,17 @@ function onEngine(a) {
     case 'start': {
       const ev = A.recorder.begin({ kind: 'zone', zoneId: a.zone.id, zoneKind: a.zone.kind, label: a.label, level: 'notice', aspect: A.aspect }, a.now, A.zones);
       a.s.eventId = ev.id;
-      sendFamily({ level: 'notice', title: `${name} is heading to the ${a.label}`, body: isFinite(a.eta) && a.eta > 0 ? `About ${a.eta.toFixed(1)} s away. Nobody in reach.` : 'Very close, and nobody in reach.', eventId: ev.id });
+      sendFamily(a.climb
+        ? { level: 'notice', title: `${name} is climbing next to the ${a.label}`, body: 'Nobody in reach.', eventId: ev.id }
+        : { level: 'notice', title: `${name} is heading to the ${a.label}`, body: isFinite(a.eta) && a.eta > 0 ? `About ${a.eta.toFixed(1)} s away. Nobody in reach.` : 'Very close, and nobody in reach.', eventId: ev.id });
       break;
     }
     case 'voice': {
       A.recorder.patch(a.s.eventId, { level: 'voice', voice: true });
       speakAlert(a.zone.id);
-      flash('voice', `${name}, ruko!`, `About to reach the ${a.label}`);
+      flash('voice', `${name}, ruko!`, a.climb ? `Climbing next to the ${a.label}` : `About to reach the ${a.label}`);
       // Once someone said "I'm going", later steps of the event reach the phones without ringing them.
-      sendFamily({ level: 'voice', title: `Nazar spoke to ${name}`, body: `${name} is about to reach the ${a.label}.`, eventId: a.s.eventId, ring: !a.s.acked });
+      sendFamily({ level: 'voice', title: `Nazar spoke to ${name}`, body: a.climb ? `${name} is climbing next to the ${a.label}.` : `${name} is about to reach the ${a.label}.`, eventId: a.s.eventId, ring: !a.s.acked });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -204,7 +207,19 @@ function onEngine(a) {
       A.recorder.patch(a.s.eventId, { level: 'escalate' });
       flash('escalate', 'No answer', `${name} is still near the ${a.label}`);
       voice.chime('escalate');
-      sendFamily({ level: 'escalate', title: `Check on ${name} now`, body: `${name} has been near the ${a.label} for 15 s and nobody answered.`, eventId: a.s.eventId });
+      sendFamily({ level: 'escalate', title: `Check on ${name} now`, body: `${name} has been near the ${a.label} for ${a.afterS ?? 15} s and nobody answered.`, eventId: a.s.eventId });
+      break;
+    }
+    case 'climb': {
+      const ev = A.recorder.begin({ kind: 'climb', label: 'Climbing', level: 'notice', aspect: A.aspect }, a.now, A.zones);
+      a.ev.eventId = ev.id;
+      sendFamily({ level: 'notice', title: `${name} is climbing`, body: 'Not next to a window, balcony door or stairs. Nobody in reach.', eventId: ev.id });
+      break;
+    }
+    case 'climb-end': {
+      if (!a.ev.eventId) break;
+      A.recorder.end(a.ev.eventId, a.now, { outcome: a.outcome });
+      sendFamily({ level: 'clear', eventId: a.ev.eventId, title: 'The climbing alert is over', body: `${a.outcome}.` }, true);
       break;
     }
     case 'turned-back': {
