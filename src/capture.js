@@ -63,6 +63,8 @@ export class Capture {
     } catch { for (const t of stream.getTracks()) t.stop(); c.video = null; }
   }
   stopRec(c) { clearTimeout(c.mrT); try { if (c.mr && c.mr.state !== 'inactive') c.mr.stop(); } catch {} }
+  // "Stick figures only" turned on: a video being recorded stops here; what came before is kept.
+  stopVideo() { for (const c of this.clips.values()) this.stopRec(c); }
 
   async finish(c) {
     if (c.saving) return;

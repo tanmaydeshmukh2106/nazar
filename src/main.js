@@ -872,7 +872,14 @@ function buildSettings() {
     await A.capture?.clearAll(); await clearRecordings(); showRecSize(); toast('Recordings deleted', '');
   });
   on('stSound', 'onchange', e => { if (e.target.checked) startSound(); else stopSound(); });
-  on('stPrivacy', 'onchange', e => { settings.privacy = e.target.checked; save(); });
+  on('stPrivacy', 'onchange', e => {
+    settings.privacy = e.target.checked; save();
+    // No camera picture from now on: live views end and a video being recorded stops.
+    if (settings.privacy && A.mode === 'live') {
+      for (const id of [...views.keys()]) { stopView(id); A.host?.toPeer(id, { type: 'view-denied', reason: 'novideo' }); }
+      A.capture?.stopVideo();
+    }
+  });
   on('stModel', 'onchange', async e => { settings.model = e.target.value; save(); A.downgraded = true; try { await A.vision?.setModel(settings.model); toast('Pose model changed', ''); } catch {} });
   on('stCam', 'onchange', e => switchCamera(e.target.value));
   on('stZones', 'onclick', () => setup.open(2, { only: true }));
