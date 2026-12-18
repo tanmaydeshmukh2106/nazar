@@ -347,7 +347,7 @@ function ensureHost() {
   if (A.hostStarting) return A.hostStarting;
   const my = A.session, host = new FamilyHost();
   A.host = host;
-  A.hostStarting = host.start({
+  const starting = host.start({
     onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode }); },
     onLeave: c => feed('info', `${c.name}’s phone left`),
     onMessage: (m, c) => { if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow()); },
@@ -358,8 +358,9 @@ function ensureHost() {
     if (my !== A.session) { host.stop(); throw new Error('The guardian was closed.'); }
     return code;
   }).catch(e => { if (A.host === host) A.host = null; throw e; })
-    .finally(() => { A.hostStarting = null; });
-  return A.hostStarting;
+    .finally(() => { if (A.hostStarting === starting) A.hostStarting = null; });
+  A.hostStarting = starting;
+  return starting;
 }
 
 $('#pairBtn').onclick = async () => {
@@ -910,7 +911,7 @@ function flash(level, title, sub) {
 function toast(title, body = '', level = '', action = null) {
   if ($('#monitor').hidden) return;
   const box = $('#toasts'), el = document.createElement('div');
-  el.className = 'toast' + (level ? ' l-' + level : '');
+  el.className = 'toast' + (level ? ' l-' + level : '') + (action ? ' act' : '');
   el.innerHTML = `<b>${esc(title)}</b>${body ? `<span>${esc(body)}</span>` : ''}`;
   if (action) {
     const b = document.createElement('button');
