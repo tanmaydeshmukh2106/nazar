@@ -1,5 +1,8 @@
 // Tunables for the guardian. Values follow the Nazar system design.
 
+// Hazard kinds. S: how serious; A: how reachable at each stage. `above`: usually this many metres above the floor
+// (on a wall, counter or table), so setup asks for the floor line below it and starts that line there. `other` takes
+// S from the parent's Low, Medium or High.
 export const HAZARDS = {
   balcony: { label: 'Balcony door', short: 'Balcony', S: 1.0, A: { crawler: 0.9, walker: 1.0, climber: 1.0 },
     tip: 'Keep the balcony door latched, with the latch above child height.' },
@@ -7,12 +10,22 @@ export const HAZARDS = {
     tip: 'Fit a gate at the top and the bottom of the stairs.' },
   water: { label: 'Water', short: 'Water', S: 1.0, A: { crawler: 1.0, walker: 1.0, climber: 1.0 },
     tip: 'Empty buckets and tubs straight after use, and keep the bathroom door shut.' },
-  stove: { label: 'Stove', short: 'Stove', S: 1.0, A: { crawler: 0.25, walker: 0.6, climber: 1.0 },
+  stove: { label: 'Stove', short: 'Stove', S: 1.0, A: { crawler: 0.25, walker: 0.6, climber: 1.0 }, above: 0.8,
     tip: 'Cook on the back burners and turn pan handles inward.' },
-  socket: { label: 'Socket', short: 'Socket', S: 0.8, A: { crawler: 1.0, walker: 0.8, climber: 0.7 },
+  socket: { label: 'Socket', short: 'Socket', S: 0.8, A: { crawler: 1.0, walker: 0.8, climber: 0.7 }, above: 0.3,
     tip: 'Fit covers on low sockets and tidy loose wires.' },
-  sharp: { label: 'Sharp things', short: 'Sharp', S: 0.8, A: { crawler: 0.4, walker: 0.8, climber: 1.0 },
+  sharp: { label: 'Sharp things', short: 'Sharp', S: 0.8, A: { crawler: 0.4, walker: 0.8, climber: 1.0 }, above: 0.75,
     tip: 'Move knives and scissors to a high drawer.' },
+  window: { label: 'Window', short: 'Window', S: 1.0, A: { crawler: 0.2, walker: 0.6, climber: 1.0 }, above: 0.9,
+    tip: 'Fit window locks or guards, and keep furniture away from windows.' },
+  poison: { label: 'Medicines and cleaners', short: 'Medicines', S: 0.9, A: { crawler: 1.0, walker: 1.0, climber: 1.0 }, above: 0.5,
+    tip: 'Keep medicines and cleaners locked up, out of reach and out of sight.' },
+  hot: { label: 'Iron or heater', short: 'Heater', S: 0.8, A: { crawler: 0.8, walker: 0.9, climber: 1.0 }, above: 0.5,
+    tip: 'Unplug the iron after use and keep its cord out of reach.' },
+  exit: { label: 'Main door', short: 'Main door', S: 0.9, A: { crawler: 0.6, walker: 1.0, climber: 1.0 },
+    tip: 'Keep a latch high on the main door.' },
+  other: { label: 'Other danger', short: 'Other', S: 0.6, A: { crawler: 1.0, walker: 1.0, climber: 1.0 }, above: 0,
+    tip: 'Move it out of reach, or block the way to it.' },
 };
 
 export const STAGES = { crawler: 'Crawler', walker: 'Walker', climber: 'Climber' };
