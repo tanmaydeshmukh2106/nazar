@@ -24,6 +24,7 @@ export class Perf {
   get(name) { return this.s.get(name) || null; }
   // keep: stages whose samples survive, such as rare voice calls during a short benchmark.
   clear(keep = []) { for (const k of [...this.s.keys()]) if (!keep.includes(k)) this.s.delete(k); }
+  drop(name) { this.s.delete(name); }
   // { name: { median, p95, count } } for every stage with at least one sample.
   summary() {
     const out = {};

@@ -53,6 +53,7 @@ export class Vision {
     try { p = await make('GPU'); } catch { d = 'CPU'; p = await make('CPU'); }
     const old = this.pose;
     this.pose = p; this.kind = kind; this.delegate = d; this.ms = 0; this.samples = 0;
+    perf.drop('pose');   // the timings shown are for the model now running
     try { old?.close(); } catch {}
   }
 
