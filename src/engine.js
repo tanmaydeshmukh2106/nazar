@@ -39,6 +39,8 @@ export class Engine {
     this.profile = { name: 'Aaru', stage: 'crawler' };
     this.floor = null;
     this.up = null;
+    this.listenSince = null;
+    this.now = 0;
     this.posture = new Posture();
     this.sup = new Supervision();
     this.reset();
@@ -74,7 +76,18 @@ export class Engine {
   }
   // Scales a hazard's severity, for example 0.1 while a taught door is seen closed. Unset means 1.
   setFactor(id, f) { this.factors.set(id, f); }
-  severity(z, hz) { return (z.S ?? hz.S) * (this.factors.get(z.id) ?? 1); }
+  // S(t): the hazard's severity times its door factor. A stove counts for 0.6 once sound cues have listened for 10
+  // minutes without hearing cooking (hobs stay hot); in full while cooking is heard, and always when nothing listens.
+  severity(z, hz) {
+    let f = this.factors.get(z.id) ?? 1;
+    if (z.kind === 'stove' && this.stoveIdle(this.now)) f *= CFG.stove.idleFactor;
+    return (z.S ?? hz.S) * f;
+  }
+  // Sound cues are on, so silence means something once they have listened long enough.
+  setListening(on) { this.listenSince = on ? this.listenSince ?? this.now : null; }
+  get listening() { return this.listenSince != null; }
+  cooking(now) { return now - this.snd.cookAt <= CFG.stove.cookingMs; }
+  stoveIdle(now) { return this.listening && now - this.listenSince > CFG.stove.cookingMs && !this.cooking(now); }
   state(id) { return this.zs.get(id); }
   // After the voice: true while the child has not turned back and the hazard is still at the voice level.
   stillGoing(id) { const s = this.zs.get(id); return !!s && s.voiced && !s.turnedBack && s.state === 'voice'; }
@@ -95,6 +108,7 @@ export class Engine {
   }
 
   step(now, tracks) {
+    this.now = now;
     const vis = tracks.filter(t => t.visible);
     const child = vis.find(t => t.role === 'child') || null;
     const adults = vis.filter(t => t.role !== 'child');

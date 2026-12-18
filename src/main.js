@@ -155,7 +155,7 @@ function process(now) {
   for (const lm of lists) { const p = toPerson(lm); if (p) people.push(p); }
   A.tracker.update(people, now, A.floor, A.aspect);
   if (A.mode === 'live') {
-    if (now - (A.upAt || -1e9) > 1000) { A.upAt = now; A.engine.setUp(upNow()); }
+    if (now - (A.upAt || -1e9) > 1000) { A.upAt = now; A.engine.setUp(upNow()); A.engine.setListening(!!A.sound?.on); }
     if (setup.isOpen) setup.onPose(lists, now);
     A.doors?.update(now, A.video, A.zones, A.tracker.tracks, A.engine);
   }
@@ -809,8 +809,9 @@ function draw() {
   else if (A.videoReady && !settings.privacy) ctx.drawImage(setup.frozen || A.video, vp.x, vp.y, vp.w, vp.h);
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
   const inSetup = A.mode === 'live' && setup.isOpen;
-  const doorOf = A.mode === 'live' && A.doors ? z => A.doors.stateOf(z.id, performance.now()) : null;
-  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: doorOf });
+  // A taught door's state, or "cooking" on the stove while cooking is heard.
+  const noteOf = A.mode === 'live' ? z => z.kind === 'stove' ? (A.engine.listening && A.engine.cooking(clockNow()) ? 'cooking' : null) : A.doors?.stateOf(z.id, performance.now()) : null;
+  D.drawZones(ctx, vp, A.zones, id => A.engine.state(id), { note: noteOf });
   if (inSetup) setup.draw(ctx, vp);
   else {
     if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
@@ -954,6 +955,7 @@ function renderLive() {
       const door = A.mode === 'live' ? A.doors?.stateOf(top.z.id, now) : null;
       if (door === 'closed') facts += ` The ${thingOf(top.z)} is closed, so it counts for a tenth.`;
       else if (door === 'unknown') facts += ` Nazar cannot tell if the ${thingOf(top.z)} is open, so it counts it as open.`;
+      if (top.z.kind === 'stove' && eng.listening) facts += eng.cooking(now) ? ' Cooking heard, so the stove counts in full.' : eng.stoveIdle(now) ? ' No cooking heard for 10 minutes, so the stove counts for 0.6.' : '';
     }
     const left = CFG.voiceBudget.max - s.voiceTimes.filter(t => now - t < CFG.voiceBudget.windowMs).length;
     body = `<div class="nm" style="font-weight:700">${esc(labelOf(top.z))}</div>

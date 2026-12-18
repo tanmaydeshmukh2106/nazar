@@ -66,3 +66,19 @@ test('breaking glass is a notice only with the child in view', () => {
   // Sound alone never plays the voice.
   assert.ok(!events.some(e => e.type === 'voice'));
 });
+
+test('the stove counts for 0.6 only after 10 minutes of listening without cooking', () => {
+  const eng = new Engine(() => {});
+  eng.setFloor(assumedFloor());
+  eng.setZones([zoneAt('hob', 'stove', 1.0, 1.6, 3.0, 0.9)]);
+  const S = now => { eng.step(now, []); return eng.state('hob').S; };
+  assert.equal(S(1000), 1, 'nothing listening: full');
+  eng.setListening(true);
+  assert.equal(S(60000), 1, 'just started listening: full');
+  assert.ok(Math.abs(S(1000 + 10 * 60000 + 1) - 0.6) < 1e-9, '10 minutes of quiet: 0.6');
+  eng.soundCue('cooking', 'Sizzle', 700000);
+  assert.equal(S(700001), 1, 'cooking heard: full');
+  assert.ok(Math.abs(S(700000 + 10 * 60000 + 1) - 0.6) < 1e-9);
+  eng.setListening(false);
+  assert.equal(S(2e6), 1, 'microphone off: full again');
+});

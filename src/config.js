@@ -40,6 +40,8 @@ export const CFG = {
   ladder: { notice: 0.30, noticeHoldMs: 1000, voiceOn: 0.60, voiceOff: 0.40, voiceFrames: 3, quiet: 0.20, escalateMs: 15000, endHoldMs: 3000, revoiceMs: 6000 },
   // At most 3 voice prompts per zone per 10 minutes, so the voice keeps its effect.
   voiceBudget: { max: 3, windowMs: 10 * 60 * 1000 },
+  // A stove with no cooking heard for cookingMs counts for idleFactor (hobs stay hot); only while sound cues listen.
+  stove: { cookingMs: 10 * 60000, idleFactor: 0.6 },
   // Climbing within nearM of these hazards plays the voice at once and escalates sooner; elsewhere it is a notice.
   climb: { nearM: 1.0, kinds: ['balcony', 'window', 'stairs'], escalateMs: 5000 },
   reach: { childArmM: 0.30, adultReachM: 1.5, adultSpeed: 1.4, adultReactS: 0.8, supervisedG: 0.15, contactM: 0.5 },
