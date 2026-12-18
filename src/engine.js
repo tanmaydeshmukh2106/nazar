@@ -158,7 +158,7 @@ export class Engine {
     this._fall(now, child, posture);
     this._exit(now, child, adults, posture, nearD);
     this._nap(now, child, adults, posture, nearD);
-    const al = this.alone.step(now, { childSeen: !!child, adultInView: adults.length > 0, paused: this.nap.voiceOff });
+    const al = this.alone.step(now, { childSeen: !!child, adultInView: adults.length > 0 || now < this.sup.hereUntil, paused: this.nap.voiceOff });
     if (al) this.emit({ ...al, now });
     this._climb(now, child, posture, nearD);
     this._accumulate(now, child, nearD);

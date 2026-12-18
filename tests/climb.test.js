@@ -116,3 +116,10 @@ test('alone for a minute: one notice; with Mum in view, none', () => {
   m.play(62, () => ({ child: { x: 0.2, z: 2.6 }, mum: { x: 1.5, z: 4.0 } }));
   assert.ok(!m.events.some(e => e.type === 'alone'));
 });
+
+test('"I’m here" on the guardian phone holds the alone notice while it lasts', () => {
+  const r = room();
+  r.engine.here(r.at());
+  r.play(62, () => ({ child: { x: 0.2, z: 2.6 } }));
+  assert.ok(!r.events.some(e => e.type === 'alone'), `events: ${types(r.events)}`);
+});
