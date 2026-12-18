@@ -102,3 +102,9 @@ test('family home: "Aaru is safe." only while just watching with Aaru in view', 
   assert.equal(homeLine({ level: 'calm', title: 'Aaru is asleep' }, [{ r: 'c' }], 'Aaru').title, 'Aaru is asleep');
   assert.equal(homeLine(undefined, undefined).level, 'idle');
 });
+
+test('the guardian line gives the frame rate and the battery', () => {
+  const l = guardianLine({ health: 'ok', fps: 4.6, battery: 0.82, charging: true }, { state: 'ok', agoS: 3 });
+  assert.equal(l.detail, '5 fps. Battery 82%, charging.');
+  assert.equal(guardianLine({ health: 'ok' }, { state: 'ok', agoS: 3 }).detail, '');
+});

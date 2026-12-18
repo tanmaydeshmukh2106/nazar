@@ -66,7 +66,8 @@ export function guardianLine(hb, st) {
   const low = known && hb.battery < 0.2 && hb.charging === false;
   const battery = known ? `Battery ${Math.round(hb.battery * 100)}%${hb.charging ? ', charging' : hb.charging === false ? ', not charging' : ''}.` : '';
   const level = low || (hb?.health && !CALM.has(hb.health)) ? 'notice' : 'calm';
-  return { level, text: `${health}, ${st.agoS} s ago`, detail: battery };
+  const fps = typeof hb?.fps === 'number' && hb.fps > 0 ? `${Math.round(hb.fps)} fps.` : '';
+  return { level, text: `${health}, ${st.agoS} s ago`, detail: [fps, battery].filter(Boolean).join(' ') };
 }
 
 // How a family phone shows an alert (FEATURES C1): a banner for a notice, the whole screen for the rest. Escalate
