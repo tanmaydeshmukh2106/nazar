@@ -14,7 +14,7 @@ export const STEPS = [
   { id: 'place', name: 'Place', say: 'Put the phone high in a corner, charging, so it sees the floor and every danger.' },
   { id: 'measure', name: 'Measure', say: 'How tall are you? Then walk to the far side of the room and back.' },
   { id: 'hazards', name: 'Hazards', say: 'Tap each danger once.' },
-  { id: 'child', name: 'Child', say: 'What is your child called? Then choose the voice Nazar uses.' },
+  { id: 'child', name: 'Child', say: 'What is your child called? Then record your voice.' },
   { id: 'family', name: 'Family', say: 'Scan this code with each family phone.' },
   { id: 'test', name: 'Test', say: 'Let’s check everything once.' },
 ];
@@ -214,7 +214,8 @@ export class Setup {
     out.push(row(H.cameraOk() ? 'calm' : 'notice', H.cameraOk() ? `Camera on, ${H.videoSize()}` : 'Camera not running'));
     out.push(f.mode === 'walk' ? row('calm', 'Floor measured by walking') : f.mode === 'sheet' ? row('calm', 'Floor measured with an A4 sheet') : row('notice', 'Floor estimated', 'Measuring makes distances accurate. Go back to step 2 to measure.'));
     out.push(zones.length ? row('calm', `${zones.length} ${zones.length === 1 ? 'danger' : 'dangers'} marked`, zones.map(z => labelOf(z)).join(', ')) : row('notice', 'No dangers marked'));
-    out.push(row('calm', `${H.settings.name || 'Your child'}, ${H.stageName()}`));
+    const age = H.settings.ageMonths;
+    out.push(row('calm', `${H.settings.name || 'Your child'}, ${H.stageName().toLowerCase()}${age != null ? `, ${age} months` : ''}`));
     out.push(v.ok ? row('calm', v.text) : row('notice', v.text, v.detail));
     out.push(fam.count ? row('calm', `${fam.count} family ${fam.count === 1 ? 'phone' : 'phones'} connected`) : row('notice', 'No family phone yet', 'Alerts will only sound in the room.'));
     return out;

@@ -6,6 +6,8 @@ import { Engine, Governor, labelOf } from './engine.js';
 import { Recorder } from './recorder.js';
 import { Advisor, fmtMin } from './advisor.js';
 import { Voice } from './voice.js';
+import { VoiceBank } from './voicebank.js';
+import { callText, spokenCall } from './i18n.js';
 import { Vision } from './vision.js';
 import { SoundCues } from './sound.js';
 import { FamilyHost, FamilyClient, cleanCode } from './family.js';
@@ -13,6 +15,7 @@ import { Sim } from './sim.js';
 import * as D from './draw.js';
 import { Sensors } from './sensors.js';
 import { Setup } from './ui/setup.js';
+import { ChildVoice } from './ui/child.js';
 import { thingOf } from './ui/teach.js';
 import { DoorWatch } from './perception/doors.js';
 import { overlaps } from './hazardstate.js';
@@ -28,13 +31,16 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 const DEFAULTS = {
-  name: 'Aaru', stage: 'crawler', lang: 'hi', phraseHi: '{name}, रुको! इधर आओ!', phraseEn: '{name}, stop! Come here!',
+  name: 'Aaru', sayName: '', ageMonths: null, stage: 'crawler', lang: 'hi', phraseHi: callText('hi'), phraseEn: callText('en'),
   rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '',
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
 const voice = new Voice();
-voice.clip = store.get('nazar.clip', null);
+// The parent's recorded takes, from this phone's storage, ready to play. (nazar.clip held an older single recording.)
+const bank = new VoiceBank();
+bank.load().then(c => voice.setClips(c));
+store.del('nazar.clip');
 
 const A = {
   session: 0, mode: null, running: false, paused: false, raf: 0, clock: 0, lastTick: 0, lastDraw: 0, lastUi: 0,
@@ -58,7 +64,7 @@ function parseHash() {
 function route() {
   const { path, q } = parseHash();
   const session = ++A.session;
-  leaveMonitor(); leaveFamily(); lab?.unmountLab();
+  voice.stop(); leaveMonitor(); leaveFamily(); lab?.unmountLab();
   if (path === '/sim') { show('monitor'); startSim(); }
   else if (path === '/lab') {
     show('lab');
@@ -71,6 +77,8 @@ function route() {
 let lab = null;
 window.addEventListener('hashchange', route);
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { voice.unlock(); location.hash = b.dataset.go; }));
+// Chrome plays sound only after a tap on the page; the first tap anywhere unlocks it.
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { if (!voice.ready) voice.unlock(); }, true);
 $('#monBack').onclick = () => { location.hash = '#/'; };
 $('#famBack').onclick = () => { location.hash = '#/'; };
 
@@ -171,7 +179,7 @@ function onEngine(a) {
     }
     case 'voice': {
       A.recorder.patch(a.s.eventId, { level: 'voice', voice: true });
-      speakAlert();
+      speakAlert(a.zone.id);
       flash('voice', `${name}, ruko!`, `About to reach the ${a.label}`);
       sendFamily({ level: 'voice', title: `Nazar spoke to ${name}`, body: `${name} is about to reach the ${a.label}.`, eventId: a.s.eventId });
       A.sim?.notify('voice', a.zone.kind);
@@ -235,13 +243,19 @@ function onEngine(a) {
   }
 }
 
-function speakAlert() {
-  const name = childName(), lang = settings.lang;
-  const text = (lang === 'hi' ? settings.phraseHi : settings.phraseEn).replaceAll('{name}', name);
-  const t0 = A.frameStart || performance.now();
-  voice.alert({ text, lang, rhyme: settings.rhyme, useClip: settings.useClip && A.mode === 'live' })
-    .then(ts => { if (ts) A.latency = ts - t0 + (A.mode === 'live' ? A.timings.pose : 0); });
+// The call in the parent's voice (live mode, when recorded) or the phone's. If the child is still going 2 s after the
+// call starts, once it has ended, the rhyme follows.
+function speakAlert(zoneId) {
+  const live = A.mode === 'live', clips = live && settings.useClip, session = A.session;
+  const text = spokenCall(live ? settings : { ...settings, name: childName(), sayName: '' });
+  const t0 = A.frameStart || performance.now(), at = performance.now();
+  const r = voice.call({ text, lang: settings.lang, clips });
+  r.started.then(ts => { if (ts) A.latency = ts - t0 + (live ? A.timings.pose : 0); });
   voice.vibrate([250, 120, 250]);
+  if (!settings.rhyme) return;
+  r.ended.then(() => sleep(Math.max(0, 2000 - (performance.now() - at)))).then(() => {
+    if (session === A.session && !A.paused && A.engine?.stillGoing(zoneId)) voice.rhyme(clips);
+  });
 }
 
 // ---------------------------------------------------------------- family phones (guardian side)
@@ -408,6 +422,8 @@ async function startGuard() {
   $('#gate').hidden = true;
   if (!A.doors) { A.doors = new DoorWatch(camNow); A.doors.keep(A.zones); }
   run(); keepAwake(); buildSettings();
+  // After a reload nothing has been tapped yet, and Chrome keeps sound off until a tap on the page.
+  if (!voice.ready) toast('Sound is off', 'Chrome plays sound only after a tap on this page.', 'notice', { label: 'Turn on sound', on: () => voice.unlock() });
   if (!A.sensors) A.sensors = new Sensors();
   A.sensors.start().catch(() => {});
   if (settings.sound) startSound();
@@ -508,15 +524,15 @@ const setup = new Setup({
   vision: () => A.vision,
   sensors: () => A.sensors,
   stageName: () => STAGES[settings.stage] || settings.stage,
-  childVoice: el => { el.innerHTML = childVoiceHtml(false); wireChildVoice(el, false); },
+  childVoice: el => childSetup.mount(el, 'setup'),
   pairing: async (el, big) => { const code = await ensureHost(); if (el.isConnected) await renderPairBox(code, el, big); },
   family: () => ({ count: A.host?.count || 0, names: A.host?.names() || [] }),
   voiceState: () => {
-    if (settings.useClip && voice.clip) return { ok: true, text: 'Voice: your recording' };
+    if (settings.useClip && voice.has('stop')) return { ok: true, text: `Voice: your recording${voice.has('rhyme') ? ', with your rhyme' : ''}` };
     if (settings.lang === 'hi' && !voice.hasHindi()) return { ok: false, text: 'Voice: no Hindi voice on this phone', detail: 'Record your own voice, or install Google’s Hindi voice in Android text-to-speech settings.' };
     return { ok: true, text: `Voice: the phone’s ${settings.lang === 'hi' ? 'Hindi' : 'English'} voice` };
   },
-  testVoice: () => { voice.unlock(); const text = (settings.lang === 'hi' ? settings.phraseHi : settings.phraseEn).replaceAll('{name}', settings.name); voice.alert({ text, lang: settings.lang, rhyme: false, useClip: settings.useClip }); },
+  testVoice,
   speak: text => { voice.unlock(); voice.speak(text, 'en'); },
   say: text => { if (settings.guide) { voice.unlock(); voice.speak(text, 'en'); } },
   setMinFps: fps => A.governor?.setMin(fps),
@@ -543,57 +559,19 @@ function addZone(z) { A.zones.push(z); persistZones(); toast('Danger marked', la
 function removeZone(id) { A.zones = A.zones.filter(z => z.id !== id); A.doors?.forget(id); persistZones(); }
 function persistZones() { settings.zones = A.zones.map(z => ({ ...z })); save(); A.engine.setZones(A.zones); }
 
-// ---------------------------------------------------------------- child and voice controls (setup and settings)
-function childVoiceHtml(isSim) {
-  const phrase = settings.lang === 'hi' ? settings.phraseHi : settings.phraseEn;
-  return `${isSim ? '' : `<label class="field"><span>Child’s name</span><input id="cvName" maxlength="20" value="${esc(settings.name)}"></label>
-    <div class="field"><span>Stage</span><div class="seg" id="cvStage">${Object.entries(STAGES).map(([k, v]) => `<button data-v="${k}" class="${settings.stage === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>
-    <p class="muted sm" style="margin:0">Nazar uses this to judge what your child can reach. Reaching up always counts as climbing.</p>`}
-    <label class="field"><span>Voice language</span><select id="cvLang"><option value="hi" ${settings.lang === 'hi' ? 'selected' : ''}>Hindi</option><option value="en" ${settings.lang === 'en' ? 'selected' : ''}>English</option></select></label>
-    <label class="field"><span>What Nazar says (use {name} for the name)</span><input id="cvPhrase" maxlength="60" value="${esc(phrase)}"></label>
-    <div class="row"><button class="btn sm" id="cvTest">Test the voice</button>${isSim ? '' : `<button class="btn sm" id="cvRec">${voice.clip ? 'Record again' : 'Record your voice'}</button>${voice.clip ? '<button class="btn sm" id="cvPlay">Play recording</button>' : ''}`}</div>
-    ${!isSim && voice.clip ? `<label class="toggle"><span>Use my recording<small>A familiar voice works best, and starts fastest.</small></span><input type="checkbox" id="cvClip" ${settings.useClip ? 'checked' : ''}></label>` : ''}
-    <label class="toggle"><span>Play a rhyme after the call<small>“Twinkle, Twinkle”, to draw the child away.</small></span><input type="checkbox" id="cvRhyme" ${settings.rhyme ? 'checked' : ''}></label>
-    <p class="muted sm" id="cvNote" style="margin:0"></p>`;
-}
-
-function wireChildVoice(root, isSim) {
-  const q = s => root.querySelector(s);
-  const note = () => { const n = q('#cvNote'); if (n) n.textContent = settings.lang === 'hi' && !voice.hasHindi() ? 'No Hindi voice was found on this device, so Chrome may read it in another voice. Install Google’s Hindi voice in Android text-to-speech settings.' : ''; };
-  note(); setTimeout(note, 800);
-  const name = q('#cvName');
-  if (name) name.oninput = () => { settings.name = name.value.trim() || 'Your child'; save(); A.engine?.setProfile({ name: settings.name }); };
-  root.querySelectorAll('#cvStage [data-v]').forEach(b => b.onclick = () => {
-    settings.stage = b.dataset.v; save(); A.engine?.setProfile({ stage: settings.stage });
-    root.querySelectorAll('#cvStage [data-v]').forEach(x => x.classList.toggle('on', x === b));
-  });
-  const lang = q('#cvLang'), phrase = q('#cvPhrase');
-  if (lang) lang.onchange = () => { settings.lang = lang.value; save(); phrase.value = settings.lang === 'hi' ? settings.phraseHi : settings.phraseEn; note(); };
-  if (phrase) phrase.oninput = () => { if (settings.lang === 'hi') settings.phraseHi = phrase.value; else settings.phraseEn = phrase.value; save(); };
-  const test = q('#cvTest');
-  if (test) test.onclick = () => { voice.unlock(); const text = (settings.lang === 'hi' ? settings.phraseHi : settings.phraseEn).replaceAll('{name}', isSim ? 'Aaru' : settings.name); voice.alert({ text, lang: settings.lang, rhyme: settings.rhyme, useClip: settings.useClip && !isSim }); };
-  const rec = q('#cvRec');
-  if (rec) rec.onclick = async () => {
-    rec.disabled = true; rec.textContent = 'Recording for 3 s';
-    try { const url = await voice.record(3); voice.clip = url; if (!store.set('nazar.clip', url)) toast('Saved for this session only', 'The recording was too large to keep.'); settings.useClip = true; save(); toast('Voice recorded', 'Nazar will use your recording.'); }
-    catch (e) { toast('Could not record', String(e.message || e)); }
-    rebuildChildVoice(root, isSim);
-  };
-  const play = q('#cvPlay');
-  if (play) play.onclick = () => voice.playClip();
-  const clip = q('#cvClip');
-  if (clip) clip.onchange = () => { settings.useClip = clip.checked; save(); };
-  const rhyme = q('#cvRhyme');
-  if (rhyme) rhyme.onchange = () => { settings.rhyme = rhyme.checked; save(); };
-}
-function rebuildChildVoice(root, isSim) {
-  if (root.closest?.('#pane-setup')) setup.render(); else buildSettings();
+// ---------------------------------------------------------------- child and voice (setup and settings), see src/ui/child.js
+const cvHost = { settings, save, voice, bank, setProfile: p => A.engine?.setProfile(p), testVoice };
+const childSetup = new ChildVoice(cvHost), childSettings = new ChildVoice(cvHost);
+function testVoice() {
+  voice.unlock(); voice.stop();
+  const sim = A.mode === 'sim';
+  voice.call({ text: spokenCall(sim ? { ...settings, name: 'Aaru', sayName: '' } : settings), lang: settings.lang, clips: !sim && settings.useClip });
 }
 
 // ---------------------------------------------------------------- settings
 function buildSettings() {
   const el = $('#pane-settings'), isSim = A.mode === 'sim';
-  el.innerHTML = `<div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group">${childVoiceHtml(isSim)}</div></div>
+  el.innerHTML = `<div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
   ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler. The room has a balcony door, a stove and a water bucket, and its floor is measured with an A4 sheet.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
       <label class="toggle"><span>Sound cues<small>Running water, thuds, crying and smoke alarms. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
@@ -603,7 +581,7 @@ function buildSettings() {
     </div></div>
     <div class="card"><div class="card-h"><h3>Room</h3></div><div class="row"><button class="btn" id="stZones">Edit the dangers</button><button class="btn" id="stFloor">Measure the floor</button><button class="btn" id="stFamily">Add a family phone</button><button class="btn" id="stChild">Set up again</button></div></div>
     <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones and your recorded voice stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
-  wireChildVoice(el, isSim);
+  childSettings.mount(el.querySelector('#stCv'), isSim ? 'sim' : 'settings');
   const on = (id, ev, fn) => { const x = el.querySelector('#' + id); if (x) x[ev] = fn; };
   on('stRestart', 'onclick', () => route());
   on('stSound', 'onchange', e => { if (e.target.checked) startSound(); else stopSound(); });
@@ -614,9 +592,10 @@ function buildSettings() {
   on('stFloor', 'onclick', () => setup.open(1, { only: true }));
   on('stFamily', 'onclick', () => setup.open(4, { only: true }));
   on('stChild', 'onclick', () => setup.open(0));
-  on('stReset', 'onclick', () => {
+  on('stReset', 'onclick', async () => {
     if (!confirm('Erase all settings, hazard zones, the floor measurement and your recorded voice from this browser?')) return;
-    store.del('nazar.settings'); store.del('nazar.clip'); location.hash = '#/'; location.reload();
+    store.del('nazar.settings'); await bank.clear();
+    location.hash = '#/'; location.reload();
   });
 }
 

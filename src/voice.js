@@ -1,13 +1,20 @@
 // In-room intervention: the child's name, a short call and a familiar rhyme. Plus alert tones and vibration.
+// The call is the parent's own recorded voice when there is one (src/voicebank.js), else the phone's voice.
+
+const none = () => ({ started: Promise.resolve(null), ended: Promise.resolve() });
 
 export class Voice {
-  constructor() { this.ctx = null; this.voices = []; this.unlocked = false; this.clip = null; }
+  constructor() { this.ctx = null; this.voices = []; this.unlocked = false; this.buffers = {}; this.playing = []; }
+
+  context() {
+    if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }
+    return this.ctx;
+  }
+  // Sound can play now: a tap has unlocked it on this page.
+  get ready() { return this.ctx?.state === 'running'; }
 
   unlock() {
-    try {
-      if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      this.ctx.resume();
-    } catch {}
+    try { this.context()?.resume(); } catch {}
     if ('speechSynthesis' in window) {
       const load = () => { this.voices = speechSynthesis.getVoices(); };
       load();
@@ -40,30 +47,56 @@ export class Voice {
     return { started, ended };
   }
 
-  playClip() {
-    if (!this.clip) return { started: Promise.resolve(null), ended: Promise.resolve() };
-    const a = new Audio(this.clip);
-    let rs, re;
-    const started = new Promise(r => { rs = r; }), ended = new Promise(r => { re = r; });
-    a.onplaying = () => rs(performance.now());
-    a.onended = () => { rs(null); re(); };
-    a.onerror = () => { rs(null); re(); };
-    a.play().catch(() => { rs(null); re(); });
-    setTimeout(re, 8000);
-    return { started, ended };
+  // Recorded takes ({ id: { pcm, rate } }) as audio buffers, built once so playback starts at once.
+  setClips(clips) {
+    this.buffers = {};
+    for (const [id, c] of Object.entries(clips || {})) {
+      try {
+        const b = new AudioBuffer({ length: c.pcm.length, sampleRate: c.rate, numberOfChannels: 1 });
+        b.copyToChannel(c.pcm, 0);
+        this.buffers[id] = b;
+      } catch {}
+    }
+  }
+  has(id) { return !!this.buffers[id]; }
+
+  // Plays takes back to back with `gap` seconds between them. `started` resolves with the time sound leaves the
+  // speaker (null if sound is locked), `ended` when the last take ends.
+  playClips(ids, gap = 0.6) {
+    const ctx = this.ctx, bufs = ids.map(id => this.buffers[id]).filter(Boolean);
+    if (!bufs.length || !ctx || ctx.state !== 'running') return none();
+    this.stopClips();
+    const t0 = ctx.currentTime + 0.01;
+    let t = t0;
+    for (const b of bufs) {
+      const src = ctx.createBufferSource();
+      src.buffer = b; src.connect(ctx.destination); src.start(t);
+      src.onended = () => { this.playing = this.playing.filter(x => x !== src); };
+      this.playing.push(src);
+      t += b.duration + gap;
+    }
+    const lag = 10 + ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000, total = (t - gap - t0) * 1000;
+    return { started: Promise.resolve(performance.now() + lag), ended: new Promise(r => setTimeout(r, total + 20)) };
+  }
+  play(id) { return this.playClips([id]); }
+  stopClips() { for (const s of this.playing) { try { s.stop(); } catch {} } this.playing = []; }
+  stop() { this.stopClips(); try { speechSynthesis.cancel(); } catch {} }
+
+  // The call: the parent's stop and come-here takes 0.6 s apart, else the phone speaks `text`.
+  call({ text, lang, clips = true }) {
+    if (clips && this.buffers.stop) return this.playClips(['stop', 'come'], 0.6);
+    return this.speak(text, lang);
   }
 
-  // Returns a promise for the moment sound starts (for frame-to-voice latency).
-  alert({ text, lang, rhyme = true, useClip = false }) {
-    const r = useClip && this.clip ? this.playClip() : this.speak(text, lang);
-    let done = false;
-    const go = () => { if (!done) { done = true; if (rhyme) this.rhyme(); } };
-    r.ended.then(go);
-    return r.started;
+  // Draws the child away: the parent's rhyme or hum, else "Twinkle, Twinkle" on tones.
+  rhyme(clips = true) {
+    if (clips && this.buffers.rhyme) return this.playClips(['rhyme']);
+    this.tune();
+    return none();
   }
 
   // "Twinkle, Twinkle, Little Star" (traditional melody, public domain).
-  rhyme() {
+  tune() {
     const ctx = this.ctx;
     if (!ctx) return;
     const N = { C: 523.25, D: 587.33, E: 659.25, F: 698.46, G: 783.99, A: 880.0 };
@@ -96,19 +129,6 @@ export class Voice {
     o.start(t); o.stop(t + len);
   }
 
-  vibrate(p) { try { navigator.vibrate?.(p); } catch {} }
-
-  async record(seconds = 3) {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const rec = new MediaRecorder(stream), chunks = [];
-    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
-    const stopped = new Promise(r => { rec.onstop = r; });
-    rec.start();
-    await new Promise(r => setTimeout(r, seconds * 1000));
-    rec.stop();
-    await stopped;
-    stream.getTracks().forEach(t => t.stop());
-    const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-    return await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
-  }
+  // Chrome allows vibration only after a tap on the page (and logs an error otherwise).
+  vibrate(p) { try { if (navigator.userActivation?.hasBeenActive === false) return; navigator.vibrate?.(p); } catch {} }
 }
