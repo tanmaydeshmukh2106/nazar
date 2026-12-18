@@ -7,6 +7,7 @@ import { whyOf, sentence, theName } from './explain.js';
 import { ExitWatch } from './exitwatch.js';
 import { Nap } from './nap.js';
 import { FallWatch } from './fall.js';
+import { AloneWatch } from './alone.js';
 
 const SOS_WHY = { thud: 'A thud, then no movement', fall: 'A fall, then no movement', both: 'A thud and a fall, then no movement' };
 
@@ -47,6 +48,7 @@ export class Engine {
     this.posture = new Posture();
     this.sup = new Supervision();
     this.nap = new Nap();
+    this.alone = new AloneWatch();
     this.reset();
   }
 
@@ -60,6 +62,7 @@ export class Engine {
     this.climbEv = null;
     this.exits = new ExitWatch();
     this.falls = new FallWatch(); this.climbSeen = -1e9;
+    this.alone?.reset();
     this.posture?.reset();
     this.sup?.reset();
   }
@@ -154,6 +157,8 @@ export class Engine {
     this._fall(now, child, posture);
     this._exit(now, child, adults, posture, nearD);
     this._nap(now, child, adults, posture, nearD);
+    const al = this.alone.step(now, { childSeen: !!child, adultInView: adults.length > 0, paused: this.nap.voiceOff });
+    if (al) this.emit({ ...al, now });
     this._climb(now, child, posture, nearD);
     this._accumulate(now, child, nearD);
     const status = this._status(now, child, adults, top, nearD, shadow, waterLive, vis.length, posture);

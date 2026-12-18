@@ -94,7 +94,11 @@ export class FamilyHost {
   to(e, msg) { if (e.conn.open) { try { e.conn.send(msg); } catch {} } }
   send(msg) { for (const e of this.conns.values()) this.to(e, msg); }
   // Alerts go by presence: see recipients() in pairing.js.
-  sendAlert(al) { for (const e of recipients(al.level, [...this.conns.values()])) this.to(e, { type: 'alert', ...al }); }
+  // `to`: one phone's peer id (the family member who said they are watching); otherwise by level and presence.
+  sendAlert(al) {
+    const only = al.to && this.conns.get(al.to);
+    for (const e of only ? [only] : recipients(al.level, [...this.conns.values()])) this.to(e, { type: 'alert', ...al });
+  }
   // A test alert to every phone; each answers at once, and phones() then holds its round trip in ms.
   test() {
     this.testId = 't' + Date.now().toString(36);
@@ -106,6 +110,7 @@ export class FamilyHost {
   get count() { return this.conns.size; }
   names() { return [...this.conns.values()].map(c => c.name); }
   phones() { return [...this.conns.values()].map(({ name, presence, rtt, testAt }) => ({ name, presence, rtt, testAt })); }
+  phone(peer) { return this.conns.get(peer) || null; }
   // Live view (FEATURES C7): a media call to one phone, phone to phone. Returns false if it could not start.
   call(peerId, stream, onEnd) {
     try {

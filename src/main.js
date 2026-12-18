@@ -30,6 +30,7 @@ import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
 import { loadRoom3D } from './ui/room3d.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
+import { aloneFor, watching, watchLeft } from './alone.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -43,7 +44,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', sayName: '', ageMonths: null, stage: 'crawler', lang: 'hi', phraseHi: callText('hi'), phraseEn: callText('en'),
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null, liveView: false, recordings: 'off', simRec: 'snaps',
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null, liveView: false, recordings: 'off', simRec: 'snaps', aloneS: 60,
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -97,7 +98,7 @@ $('#famBack').onclick = () => { location.hash = '#/'; };
 function initPipeline() {
   A.governor?.stop();
   A.floor = new Floor(); A.tracker = new Tracker(); A.recorder = new Recorder(); A.governor = new Governor();
-  A.engine = new Engine(onEngine); A.engine.setFloor(A.floor);
+  A.engine = new Engine(onEngine); A.engine.setFloor(A.floor); A.engine.alone.afterS = settings.aloneS;
   A.tracker.place = (t, p, fp) => A.engine.place(t, p, fp);
   A.advisor = new Advisor({ events: () => A.recorder.events, stats: () => A.engine.stats, profile: () => A.engine.profile, zones: () => A.zones });
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
@@ -324,6 +325,12 @@ function onEngine(a) {
       feed('info', 'Nap mode ended: up with an adult for 2 minutes');
       A.host?.send(A.host.heartbeat());
       break;
+    case 'alone': {
+      const w = watcher(), title = `${name} is alone in ${A.mode === 'sim' ? 'the living room' : 'the room'} (${aloneFor(a.secs)})`;
+      feed('notice', title);
+      sendFamily({ level: 'notice', title, body: w ? `No adult in view. Sent to ${w.name}, who is watching.` : 'No adult in view.', to: w?.peer });
+      break;
+    }
     case 'fall-check':
       feed('notice', `${name} came down fast from climbing`);
       sendFamily({ level: 'notice', title: `Check on ${name}`, body: `${name} came down fast from climbing.` });
@@ -398,7 +405,7 @@ function heartbeat() {
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : A.camHealth?.health.word || 'ok',
     fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: recMode() !== 'off',
-    nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'),
+    nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: watcher()?.name ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
 }
@@ -419,6 +426,7 @@ function ensureHost() {
       else if (m.type === 'view-end') stopView(c?.conn?.peer);
       else if (m.type === 'rec-req') sendRecording(c, m.eventId);
       else if (m.type === 'nap') setNap(!!m.on, c?.name);
+      else if (m.type === 'watching') setWatching(c, !!m.on);
     },
     onChange: () => renderPhones(),
     onWait: n => { if (n === 1) toast('Getting the pairing code back', 'The last link is still closing. This can take a minute.'); },
@@ -471,6 +479,7 @@ function renderPhones() {
   if (!phones.length) { el.innerHTML = ''; return; }
   const now = Date.now();
   el.innerHTML = `<ul class="phones">${phones.map(p => { const l = phoneLine(p, now); return `<li class="${l.ok ? '' : 'bad'}">${esc(l.title)}<small>${esc(l.detail)}</small></li>`; }).join('')}</ul>
+    ${A.watcher ? `<p class="muted sm">${esc(A.watcher.name)} is watching, ${watchLeft(A.watcher, now)} min left. Alone notices go to ${esc(A.watcher.name)}.</p>` : ''}
     <div class="row" style="margin-bottom:var(--s3)"><button class="btn sm" id="famTest">Send a test alert</button></div>`;
   $('#famTest').onclick = () => { host.test(); setTimeout(renderPhones, 5200); };
 }
@@ -803,6 +812,8 @@ function buildSettings() {
   el.innerHTML = `<div class="card"><div class="card-h"><h3>Self-test</h3></div><p class="muted sm">${isSim ? 'Checks each part once. The demo room answers for the camera, the microphone and the family phone.' : 'Checks the camera, floor, dangers, voice, microphone, family phones and power once.'}</p><div class="selftest" id="stSelf" hidden></div><button class="btn primary" id="stSelfRun">Run the self-test</button></div>
   <div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
   <div class="card"><div class="card-h"><h3>Live view</h3></div><div class="set-group"><label class="toggle"><span>Let family phones see the room live<small>Off unless you turn it on. A paired phone can ask to see ${isSim ? 'the demo room' : 'this view'} for 60 seconds, phone to phone. Everyone here sees who is viewing. No video ever goes to a server.</small></span><input type="checkbox" id="stLive" ${settings.liveView ? 'checked' : ''}></label></div></div>
+  <div class="card"><div class="card-h"><h3>Child alone</h3></div><p class="muted sm">When ${isSim ? 'Aaru' : 'the child'} is in view with no adult for this long, the phones at home get one notice, at most every 10 minutes. Not during a nap.</p>
+    <div class="seg" id="stAlone">${[[30, '30 s'], [60, '1 min'], [120, '2 min']].map(([v, l]) => `<button data-v="${v}" class="${settings.aloneS === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
   <div class="card"><div class="card-h"><h3>Recordings</h3><span class="muted sm mono" id="stRecSize"></span></div>
     <p class="muted sm">${isSim ? 'Snapshots of the demo room from 5 seconds before each alert until 5 seconds after it, kept in memory for this tour.' : 'Snapshots from 5 seconds before each alert until 5 seconds after it, to see how it happened. Kept on this phone for 7 days and never sent to a server. Off unless you choose. None while Stick figures only is on.'}</p>
     <div class="seg" id="stRec">${[['off', 'Off'], ['snaps', 'Snapshots'], ['video', 'Snapshots and video']].map(([v, l]) => `<button data-v="${v}" class="${recMode() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
@@ -836,6 +847,13 @@ function buildSettings() {
       A.capture?.setMode(b.dataset.v);
       A.host?.send(A.host.heartbeat());
       el.querySelectorAll('#stRec [data-v]').forEach(x => x.classList.toggle('on', x === b));
+    };
+  });
+  el.querySelectorAll('#stAlone [data-v]').forEach(b => {
+    b.onclick = () => {
+      settings.aloneS = +b.dataset.v; save();
+      if (A.engine) A.engine.alone.afterS = settings.aloneS;
+      el.querySelectorAll('#stAlone [data-v]').forEach(x => x.classList.toggle('on', x === b));
     };
   });
   on('stRecDel', 'onclick', async () => {
@@ -1260,6 +1278,18 @@ async function sendRecording(c, eventId) {
     host.toPeer(id, { type: 'rec-frame', eventId, i, n, t: f.t - rec.t0, data: await f.blob.arrayBuffer() });
   }
   host.toPeer(id, { type: 'rec-end', eventId, n });
+}
+// Who is watching (FEATURES B7): one family phone at a time; it lapses after 20 minutes, on leaving or on Away.
+function watcher() {
+  const w = A.watcher;
+  if (w && !watching(w, A.host?.phone(w.peer), Date.now())) { A.watcher = null; feed('info', `${w.name} stopped watching`); renderPhones(); }
+  return A.watcher;
+}
+function setWatching(c, on) {
+  if (!c?.conn) return;
+  if (on) { A.watcher = { peer: c.conn.peer, name: c.name, at: Date.now() }; feed('ack', `${c.name} is watching`); toast(`${c.name} is watching`, 'Alone notices go to them first.', 'ack'); }
+  else if (A.watcher?.peer === c.conn.peer) { A.watcher = null; feed('info', `${c.name} stopped watching`); }
+  A.host?.send(A.host.heartbeat()); renderPhones();
 }
 // Nap mode from this phone or a family phone; every phone hears the change with the next heartbeat.
 function setNap(on, by) {

@@ -21,6 +21,7 @@ export class FamilyPhone {
     $('#faGo').onclick = () => this.going();
     $('#faDismiss').onclick = () => this.hide();
     $('#famNap').querySelectorAll('[data-v]').forEach(b => { b.onclick = () => this.fc?.send({ type: 'nap', on: b.dataset.v === 'on' }); });
+    $('#famWatch').onclick = () => this.fc?.send({ type: 'watching', on: !this.watchingMe });
     $('#faSee').onclick = () => this.see();
     $('#famSee').onclick = () => this.see();
     $('#fvClose').onclick = () => this.closeView(true);
@@ -133,6 +134,10 @@ export class FamilyPhone {
     if (m.type === 'hb') {
       f.hb = m; this.setLive(m.live); this.setRec(m.rec); this.guard();
       $('#famNapRow').hidden = !m.napAvail;
+      this.watchingMe = !!m.watcher && m.watcher === (this.h.settings.famName || 'Family');
+      $('#famWatch').textContent = this.watchingMe ? 'Stop watching' : 'I’m watching';
+      $('#famWatchMsg').textContent = this.watchingMe ? 'You are watching. Alone notices come to you first, for up to 20 minutes.'
+        : m.watcher ? `${m.watcher} is watching.` : 'Say you are keeping an eye on the child. Alone notices come to you first.';
       $('#famNap').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', (b.dataset.v === 'on') === !!m.nap));
       return;
     }

@@ -105,3 +105,14 @@ test('a child in an adult\'s arms never raises an alarm, even at the balcony doo
   assert.equal(s.supReason, 'carried');
   assert.deepEqual(types(r.events), []);
 });
+
+test('alone for a minute: one notice; with Mum in view, none', () => {
+  const r = room();
+  r.play(62, () => ({ child: { x: 0.2, z: 2.6 } }));
+  const al = r.events.filter(e => e.type === 'alone');
+  assert.equal(al.length, 1, `events: ${types(r.events)}`);
+  assert.ok(al[0].secs >= 60 && al[0].secs <= 62);
+  const m = room();
+  m.play(62, () => ({ child: { x: 0.2, z: 2.6 }, mum: { x: 1.5, z: 4.0 } }));
+  assert.ok(!m.events.some(e => e.type === 'alone'));
+});
