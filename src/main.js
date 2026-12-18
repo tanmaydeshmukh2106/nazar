@@ -1526,7 +1526,7 @@ function showViewing() {
 
 // ---------------------------------------------------------------- leaving
 function leaveMonitor() {
-  guardView.show(false); A.gvShown = false;
+  guardView.show(false); A.gvShown = false; healthView.show(false); projector.show(false);
   A.running = false; cancelAnimationFrame(A.raf);
   for (const id of [...views.keys()]) stopView(id);
   A.capture?.flush(); A.capture = null;
