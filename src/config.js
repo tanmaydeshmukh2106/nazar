@@ -30,6 +30,10 @@ export const HAZARDS = {
 
 export const STAGES = { crawler: 'Crawler', walker: 'Walker', climber: 'Climber' };
 
+// Age in months sets the default stage (FEATURES A6): under 12 a crawler, 12 to 24 a walker, over 24 a climber.
+export const AGE = { min: 6, max: 48 };
+export const stageForAge = m => (m < 12 ? 'crawler' : m <= 24 ? 'walker' : 'climber');
+
 export const CFG = {
   // Ladder: Watch < 0.3; Notice at 0.3 held 1 s; Voice at 0.6 for 3 frames (off below 0.4); Escalate after 15 s.
   // An event closes 3 s after the risk clears, so a quick relapse is the same event; the voice never repeats within 6 s.
