@@ -10,6 +10,8 @@ export const ROOM = {
   water: { id: 'sim-water', kind: 'water', label: 'Water bucket', X: [-1.45, -1.05], Y: [0, 0.4], Z: [2.2, 2.6] },
   window: { id: 'sim-window', kind: 'window', X: [0.4, 1.4], Y: [0.9, 2.0], Z: [6.2, 6.3] },
   // The doorway in the right-hand wall; `line` is where it meets the floor (X, Z), as setup marks a wall item.
+  // The sofa as the nap spot (a `bed` zone), seat 0.45 m high; it meets the floor along its front.
+  bed: { id: 'sim-bed', kind: 'bed', label: 'Sofa', X: [-3.1, -2.25], Y: [0, 0.7], Z: [3.38, 5.12], line: [[-2.25, 3.38], [-2.25, 5.12]] },
   exit: { id: 'sim-exit', kind: 'exit', label: 'Main door', X: [2.95, 3.05], Y: [0, 2.1], Z: [1.7, 2.9], line: [[2.98, 1.7], [2.98, 2.9]] },
 };
 // Furniture that is not a hazard by itself.
@@ -144,6 +146,25 @@ export const SCENARIOS = [
     expect: [
       { has: 'voice', kind: 'exit', text: 'Spoke before {name} reached the main door' },
       { has: 'gone-out', kind: 'exit', text: 'Rang every phone after 10 s out of sight at the open door' },
+    ] },
+  { id: 'nap', title: 'Nap on the sofa', line: 'Voice off while Aaru sleeps; phones hear when Aaru wakes and nears the edge.',
+    stage: 'walker', nap: true, zones: ['balcony', 'stove', 'water', 'bed'], doors: { 'sim-balcony': 'open' },
+    phases: [
+      { id: 'asleep', dur: 3.0, cap: 'Nap mode is on. {name} is asleep on the sofa, so Nazar keeps its voice off.',
+        child: [{ show: [-2.7, 4.25], pose: 'lying', lift: 0.42, face: [0, 1] }, { wait: 99 }] },
+      { id: 'wake', until: 'nap-waking:bed', max: 7, exp: 3.5, cap: '{name} sits up. After 3 s the phones at home hear that {name} is waking up.',
+        child: [{ pose: 'sit', wait: 99 }] },
+      { id: 'stand', until: 'nap-edge:bed', max: 6, exp: 1.5, cap: '{name} stands up on the sofa: the phones at home are told, still without the voice.',
+        child: [{ pose: 'stand', to: [-2.5, 4.25], speed: 0.3 }, { wait: 99 }] },
+      { id: 'down', until: 'voice:balcony', max: 12, exp: 6, cap: '{name} climbs down with nobody in view, so the voice is back on for the open balcony door.',
+        child: [{ lift: 0, to: [-2.0, 4.6], speed: 0.4 }, { pose: 'walk', to: [-1.6, 5.95], speed: 0.5 }, { wait: 99 }] },
+      { id: 'done', dur: 2.5, cap: 'Quiet while {name} slept; the voice only once {name} was up and heading for the door.' },
+    ],
+    expect: [
+      { has: 'nap-waking', text: 'Told the phones that {name} was waking up' },
+      { has: 'nap-edge', text: 'Alerted the phones when {name} stood on the sofa' },
+      { has: 'nap-left', text: 'Turned the voice back on once {name} was off the sofa' },
+      { has: 'voice', kind: 'balcony', text: 'Spoke at the open balcony door' },
     ] },
   { id: 'fall', title: 'A fall from a chair', line: 'A thud, then no movement: SOS to every phone.',
     stage: 'walker', zones: ['balcony', 'stove', 'water'], doors: { 'sim-balcony': 'open' }, props: [CHAIR_MIDDLE],

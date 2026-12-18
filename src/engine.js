@@ -5,6 +5,7 @@ import { Posture, stageFor, heightForAge, placeLifted } from './posture.js';
 import { Supervision } from './supervision.js';
 import { whyOf, sentence, theName } from './explain.js';
 import { ExitWatch } from './exitwatch.js';
+import { Nap } from './nap.js';
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -42,6 +43,7 @@ export class Engine {
     this.now = 0;
     this.posture = new Posture();
     this.sup = new Supervision();
+    this.nap = new Nap();
     this.reset();
   }
 
@@ -90,6 +92,7 @@ export class Engine {
   cooking(now) { return now - this.snd.cookAt <= CFG.stove.cookingMs; }
   stoveIdle(now) { return this.listening && now - this.listenSince > CFG.stove.cookingMs && !this.cooking(now); }
   state(id) { return this.zs.get(id); }
+  setNap(on, now = this.now) { this.nap.set(on, now); }
   // After the voice: true while the child has not turned back and the hazard is still at the voice level.
   stillGoing(id) { const s = this.zs.get(id); return !!s && s.voiced && !s.turnedBack && s.state === 'voice'; }
 
@@ -134,6 +137,9 @@ export class Engine {
       s.seg = this.segment(z);
       if (child) this._geometry(z, s, hz, child, at, stage, posture, nearD, waterLive, now);
       else Object.assign(s, { S: this.severity(z, hz), P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0, contact: false, supervised: false, supReason: '', near: null, climbNear: false });
+      if (z.kind === 'bed') continue;   // the nap spot only feeds nap mode
+      // In bed during a nap, the dangers elsewhere are out of reach: the ladder rests until the child is up.
+      if (this.nap.voiceOff) Object.assign(s, { P: 0, R: 0, Rraw: 0, climbNear: false });
       this._ladder(z, s, now, child);
       if (child && (s.dEff < CFG.governor.nearM || s.eta < CFG.governor.nearEtaS)) near = true;
       if (s.state !== 'watch') near = true;
@@ -142,6 +148,7 @@ export class Engine {
     }
     this._sos(now, child);
     this._exit(now, child, adults, posture, nearD);
+    this._nap(now, child, adults, posture, nearD);
     this._climb(now, child, posture, nearD);
     this._accumulate(now, child, nearD);
     const status = this._status(now, child, adults, top, nearD, shadow, waterLive, vis.length, posture);
@@ -248,6 +255,19 @@ export class Engine {
     for (const e of this.exits.step(now, ins)) this.emit({ ...e, zone: e.exit.z, label: e.exit.label, now });
   }
 
+  // Nap mode (FEATURES B14): in bed when the hips are over the bed and the child is lying, sitting or raised on it.
+  _nap(now, child, adults, posture, nearD) {
+    if (!this.nap.on) return;
+    const beds = this.zones.filter(z => z.kind === 'bed'), hip = child?.person.hip;
+    const bed = hip && beds.find(z => hip.x >= z.x0 && hip.x <= z.x1 && hip.y >= z.y0 && hip.y <= z.y1);
+    const raised = (this.posture.liftM ?? 0) >= 0.2;
+    const inBed = !!bed && (posture === 'lying' || posture === 'sit' || posture === 'crawl' || raised);
+    const ins = { seen: !!child, posture, inBed, standing: inBed && raised && posture !== 'sit' && posture !== 'lying',
+      edgeD: bed ? this.zs.get(bed.id)?.dFloor ?? Infinity : Infinity, adultInView: adults.length > 0, adultInReach: nearD <= CFG.reach.adultReachM };
+    const z = bed || beds[0] || null;
+    for (const e of this.nap.step(now, ins)) this.emit({ ...e, zone: z, label: z ? labelOf(z) : 'Bed', now });
+  }
+
   _sos(now, child) {
     const so = this.snd;
     if (!so.armed) return;
@@ -336,6 +356,12 @@ export class Engine {
   _status(now, child, adults, top, nearD, shadow, waterLive, people, posture) {
     const name = this.profile.name || 'Your child';
     if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `A thud, then no movement from ${name}. Every family phone alerted.` };
+    if (this.nap.voiceOff && child) {
+      const bed = this.zones.find(z => z.kind === 'bed'), where = theName(bed ? labelOf(bed) : 'Bed');
+      if (this.nap.phase === 'edge' && now - this.nap.edgeAt < 10000) return { level: 'notice', title: `Near the edge of ${where}`, detail: `${name} is up at the edge. Phones at home alerted; the voice stays off.`, zoneId: bed?.id };
+      if (this.nap.phase !== 'asleep') return { level: 'watch', title: `${name} is waking up`, detail: `Nap mode. Phones at home were told. The voice stays off until ${name} is off ${where}.` };
+      return { level: 'calm', title: `${name} is asleep`, detail: `Nap mode, ${this.nap.minutes(now)} min. The voice is off so it does not wake ${name}.` };
+    }
     const gone = this.exits.goneS(now);
     if (gone != null) return { level: 'escalate', title: `${name} may have gone out`, detail: `Last seen at the open ${theName(this.exits.gone.exit.label).replace(/^the /, '')} ${gone} s ago. Every family phone alerted.`, zoneId: this.exits.gone.exit.id };
     const esc = this.zones.find(z => { const s = this.zs.get(z.id); return s && s.escalated && s.state !== 'watch'; });

@@ -17,7 +17,7 @@ export function runScenario(sc, fps = 15) {
   const engine = new Engine(e => {
     log.events.push({ type: e.type, kind: e.zone?.kind, at: e.now, dFloor: e.s?.dFloor });
     if (e.type === 'voice' || e.type === 'voice-skipped') sim.notify('voice', e.zone.kind);
-    if (e.type === 'gone-out') sim.notify('gone-out', e.zone.kind);
+    if (e.type === 'gone-out' || e.type.startsWith('nap-')) sim.notify(e.type, e.zone?.kind);
   });
   const tracker = new Tracker();
   tracker.place = (t, p, fp) => engine.place(t, p, fp);
@@ -26,6 +26,7 @@ export function runScenario(sc, fps = 15) {
   engine.setZones(zones);
   engine.setProfile({ name: 'Aaru', stage: sc.stage, ageMonths: null });
   engine.setUp(upVector(sim.cam.tiltDeg, 0));
+  if (sc.nap) engine.setNap(true, 0);
   const hooks = {
     ack: by => engine.acknowledge(by, now),
     sound: label => engine.soundCue(groupOf(label), label, now),

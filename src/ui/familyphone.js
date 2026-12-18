@@ -20,6 +20,7 @@ export class FamilyPhone {
     $('#famConnect').onclick = () => this.connect();
     $('#faGo').onclick = () => this.going();
     $('#faDismiss').onclick = () => this.hide();
+    $('#famNap').querySelectorAll('[data-v]').forEach(b => { b.onclick = () => this.fc?.send({ type: 'nap', on: b.dataset.v === 'on' }); });
     $('#faSee').onclick = () => this.see();
     $('#famSee').onclick = () => this.see();
     $('#fvClose').onclick = () => this.closeView(true);
@@ -129,7 +130,12 @@ export class FamilyPhone {
   message(m) {
     const f = this.f;
     if (!f || !m || typeof m !== 'object') return;
-    if (m.type === 'hb') { f.hb = m; this.setLive(m.live); this.setRec(m.rec); this.guard(); return; }
+    if (m.type === 'hb') {
+      f.hb = m; this.setLive(m.live); this.setRec(m.rec); this.guard();
+      $('#famNapRow').hidden = !m.napAvail;
+      $('#famNap').querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', (b.dataset.v === 'on') === !!m.nap));
+      return;
+    }
     if (m.type === 'rec-frame') { this.recFrame(m); return; }
     if (m.type === 'rec-end') { this.recPlay(m); return; }
     if (m.type === 'rec-none') { this.recNone(m); return; }

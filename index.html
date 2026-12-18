@@ -167,6 +167,7 @@
         <button role="tab" data-tab="settings">Settings</button>
       </nav>
       <div class="pane" id="pane-live">
+        <div class="card" id="napCard" hidden><label class="toggle"><span>Nap mode<small>The voice stays off while the child sleeps. Phones hear when the child wakes or gets near the edge.</small></span><input type="checkbox" id="napSwitch"></label></div>
         <div class="card" id="cardRisk">
           <div class="card-h"><h3>Why Nazar is acting</h3><span class="pill" id="riskState">Watch</span></div>
           <div class="who" id="who"></div>
@@ -236,6 +237,7 @@
       <div class="fam-view"><canvas id="famView"></canvas><span class="fam-note">Stick figures, unless you ask to see the room. No video ever goes to a server.</span></div>
       <button class="btn" id="famSee" hidden>See the room</button>
       <p class="muted sm" id="famSeeMsg" hidden></p>
+      <div class="field" id="famNapRow" hidden><span>Nap mode</span><div class="seg" id="famNap"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
       <div class="field"><span>Where are you</span><div class="seg" id="famWhereLive"><button data-v="home">At home</button><button data-v="away">Away</button></div></div>
       <h3>Alerts</h3>
       <ul class="feed" id="famAlerts"></ul>

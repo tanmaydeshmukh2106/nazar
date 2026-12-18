@@ -24,6 +24,9 @@ export const HAZARDS = {
     tip: 'Unplug the iron after use and keep its cord out of reach.' },
   exit: { label: 'Main door', short: 'Main door', S: 0.9, A: { crawler: 0.6, walker: 1.0, climber: 1.0 },
     tip: 'Keep a latch high on the main door.' },
+  // Not a danger in itself: where the child naps (FEATURES B14). S 0, so it never alerts on its own.
+  bed: { label: 'Bed', short: 'Bed', S: 0, A: { crawler: 1, walker: 1, climber: 1 },
+    tip: 'For naps, push the bed against the wall and put a mat on the floor beside it.' },
   other: { label: 'Other danger', short: 'Other', S: 0.6, A: { crawler: 1.0, walker: 1.0, climber: 1.0 }, above: 0,
     tip: 'Move it out of reach, or block the way to it.' },
 };

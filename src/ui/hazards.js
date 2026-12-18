@@ -15,7 +15,7 @@ const r4 = x => Math.round(x * 1e4) / 1e4;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 // The picker, most common first. A bed is marked with nap mode, not here.
-export const PICK = ['balcony', 'window', 'stairs', 'stove', 'water', 'socket', 'sharp', 'poison', 'hot', 'exit', 'other'];
+export const PICK = ['balcony', 'window', 'stairs', 'stove', 'water', 'socket', 'sharp', 'poison', 'hot', 'exit', 'bed', 'other'];
 // Severity of an Other danger.
 export const LEVEL = { low: 0.3, medium: 0.6, high: 0.9 };
 // Slower than this per tap, and the step suggests drawing instead (FEATURES A4).
@@ -34,6 +34,7 @@ const ICON = {
   sharp: svg('<path d="M20 4c-1 6-5 10-10 11l-1.5-1.5L20 4z"/><path d="M8.5 13.5 4 18a1.4 1.4 0 0 0 2 2l4.5-4.5"/>'),
   poison: svg('<path d="M9 3h6v3l2 3v11.5a.5.5 0 0 1-.5.5h-9a.5.5 0 0 1-.5-.5V9l2-3z"/><path d="M12 12v5M9.5 14.5h5"/>'),
   hot: svg('<path d="M3 17h18c0-4.4-3.6-8-8-8H6.5L3 17z"/><path d="M7.5 9V6h7.5"/>'),
+  bed: svg('<path d="M3 19v-9"/><path d="M3 16h18v3"/><path d="M21 16v-3a3 3 0 0 0-3-3h-7v6"/><circle cx="7" cy="12.5" r="1.6"/>'),
   exit: svg('<path d="M3 21h12"/><path d="M5 21V3h9v18"/><circle cx="11" cy="12" r=".9"/><path d="M17.5 9l3 3-3 3M20.5 12H16"/>'),
   other: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>'),
 };

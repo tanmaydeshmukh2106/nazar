@@ -190,6 +190,7 @@ function process(now) {
 function onEngine(a) {
   const name = childName();
   if (A.mode === 'sim' && A.simLog) A.simLog.events.push({ type: a.type, kind: a.zone?.kind, at: a.now, dFloor: a.s?.dFloor });
+  if (a.type.startsWith('nap-')) A.sim?.notify(a.type, a.zone?.kind);
   switch (a.type) {
     // Every alert carries the engine's reasons (Alert v2 `why`) and one plain explanation built from them.
     case 'start': {
@@ -302,6 +303,26 @@ function onEngine(a) {
       sendFamily({ level: 'info', title, body: line });
       break;
     }
+    // Nap mode (FEATURES B14): the voice stays off while the child is on the bed.
+    case 'nap-waking':
+      feed('info', `${name} is waking up`);
+      sendFamily({ level: 'info', title: `${name} is waking up`, body: `Sitting up on ${theName(a.label)} during nap mode.` });
+      break;
+    case 'nap-edge': {
+      const where = theName(a.label), ev = A.recorder.begin({ kind: 'nap', zoneId: a.zone?.id, label: `Near the edge of ${where}`, level: 'notice', aspect: A.aspect }, a.now, A.zones);
+      A.recorder.end(ev.id, a.now, { outcome: 'Phones alerted, voice kept off' });
+      A.capture?.start(ev.id, a.now, { title: `${name} is near the edge of ${where}`, level: 'notice' }); A.capture?.end(ev.id, a.now);
+      sendFamily({ level: 'notice', title: `${name} is near the edge of ${where}`, body: `${name} is up on ${where} during nap mode. The voice stays off so it does not startle ${name}.`, eventId: ev.id });
+      break;
+    }
+    case 'nap-left':
+      feed('info', `${name} is off ${theName(a.label)}. The voice is back on.`);
+      sendFamily({ level: 'info', title: `${name} is up and off ${theName(a.label)}`, body: 'No adult in view, so the voice is back on.' });
+      break;
+    case 'nap-off':
+      feed('info', 'Nap mode ended: up with an adult for 2 minutes');
+      A.host?.send(A.host.heartbeat());
+      break;
     case 'alarm': {
       const ev = A.recorder.begin({ kind: 'sound', label: a.text, level: 'escalate', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: 'Every family phone alerted' });
@@ -372,6 +393,7 @@ function heartbeat() {
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : A.camHealth?.health.word || 'ok',
     fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: recMode() !== 'off',
+    nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'),
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
 }
@@ -391,6 +413,7 @@ function ensureHost() {
       else if (m.type === 'view-more') moreView(c);
       else if (m.type === 'view-end') stopView(c?.conn?.peer);
       else if (m.type === 'rec-req') sendRecording(c, m.eventId);
+      else if (m.type === 'nap') setNap(!!m.on, c?.name);
     },
     onChange: () => renderPhones(),
     onWait: n => { if (n === 1) toast('Getting the pairing code back', 'The last link is still closing. This can take a minute.'); },
@@ -480,6 +503,7 @@ function startSim(id = '') {
   document.title = 'Nazar: simulation';
   const sc = scenarioById(id || 'tour'), tour = sc.id === 'tour';
   A.scenario = sc; A.simLog = { events: [], statuses: new Set(), marks: {} };
+  A.engine.setNap(!!sc.nap, 0);
   A.sim = new Sim(sc); A.aspect = A.sim.aspect;
   // The furnished 3D room replaces the flat drawing once it has loaded.
   A.room3d?.dispose(); A.room3d = null;
@@ -1117,6 +1141,9 @@ function renderLive() {
   $('#who').innerHTML = c
     ? `<span class="avatar">${esc(name[0] || '?')}</span><div><div class="nm">${esc(name)}</div><div class="meta">${esc(postureLine(snap))}, ${c.speed > 0.08 ? `moving ${c.speed.toFixed(2)} m/s` : 'still'}, ${near}</div></div>`
     : `<span class="avatar" style="opacity:.4">?</span><div><div class="nm">No child in view</div><div class="meta">${snap?.people ? (A.mode === 'live' ? 'Tap a person on the view to mark the child.' : 'Waiting.') : 'Waiting for someone to come into view.'}</div></div>`;
+  const hasBed = A.zones.some(z => z.kind === 'bed');
+  $('#napCard').hidden = !hasBed;
+  if (hasBed) $('#napSwitch').checked = eng.nap.on;
   const top = cardTop(snap, now), lvl = snap?.status.level || 'idle';
   const pill = $('#riskState');
   const pillLvl = ['sos', 'escalate', 'voice', 'notice', 'calm'].includes(lvl) ? lvl : 'watch';
@@ -1129,7 +1156,9 @@ function renderLive() {
     const fac = (k, v, t) => `<div class="fac" title="${t}"><span>${k}<b>${v.toFixed(2)}</b></span><div class="bar"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></div></div>`;
     // Out of view can itself be the alarm (the main door): then the card says so.
     let facts = !c && snap?.status.level === 'escalate' ? snap.status.detail : 'No child in view, so every hazard is quiet.';
-    if (c) {
+    const napHold = c && eng.nap.voiceOff;
+    if (napHold) facts = `${snap.status.detail} Dangers elsewhere count once ${name} is off the bed.`;
+    else if (c) {
       // The same explanation the alerts carry, then what the severity was weighted by.
       facts = sentence(s.why, name);
       const door = s.why?.state;
@@ -1227,6 +1256,14 @@ async function sendRecording(c, eventId) {
   }
   host.toPeer(id, { type: 'rec-end', eventId, n });
 }
+// Nap mode from this phone or a family phone; every phone hears the change with the next heartbeat.
+function setNap(on, by) {
+  if (!A.engine || A.engine.nap.on === on) return;
+  A.engine.setNap(on, clockNow());
+  feed('info', `Nap mode ${on ? 'on' : 'off'}${by ? `, by ${by}` : ''}`);
+  A.host?.send(A.host.heartbeat());
+}
+$('#napSwitch').onchange = e => setNap(e.target.checked, '');
 // "3 recordings, 1.2 MB" on the Settings card.
 function showRecSize() { A.capture?.list().then(l => { const x = $('#stRecSize'); if (x) x.textContent = storageLine(l); }); }
 function recFailed() {
