@@ -1442,13 +1442,14 @@ function pictureStream(width, height, fps) {
 }
 // ---------------------------------------------------------------- event recordings (FEATURES C8)
 const recMode = () => (A.mode === 'sim' ? settings.simRec : settings.recordings) || 'off';
-// A family phone asked to see an alert's snapshots: send them over the direct link only (never the relay), one
-// message per picture; the phone shows them from memory and keeps nothing.
+// A family phone asked to see an alert's snapshots: send them only over a phone-to-phone link (never the alert relay,
+// never a relay server), one message per picture; the phone shows them from memory and keeps nothing.
 async function sendRecording(c, eventId) {
   const id = c?.conn?.peer, host = A.host;
   if (!id || !host) return;
   const rec = await A.capture?.recording(eventId);
   if (!rec?.frames?.length) { host.toPeer(id, { type: 'rec-none', eventId }); return; }
+  if (!(await host.direct(id))) { host.toPeer(id, { type: 'rec-none', eventId, reason: 'direct' }); return; }
   const n = rec.frames.length;
   for (let i = 0; i < n; i++) {
     const f = rec.frames[i];
@@ -1493,7 +1494,8 @@ function startView(c) {
   if (!stream) { host.toPeer(id, { type: 'view-denied', reason: d.ok ? 'novideo' : d.reason }); return; }
   const v = { name: c.name, at: Date.now(), extended: false, stream };
   views.set(id, v);
-  if (!host.call(id, stream, () => stopView(id))) { stopView(id); host.toPeer(id, { type: 'view-denied', reason: 'direct' }); return; }
+  const ended = why => { stopView(id); if (why) host.toPeer(id, { type: 'view-denied', reason: why }); };
+  if (!host.call(id, stream, ended)) { ended('direct'); return; }
   host.toPeer(id, { type: 'view-start', secs: VIEW.secs });
   v.t = setInterval(() => { if (!viewLeft(v.at, v.extended, Date.now())) stopView(id); }, 1000);
   feed('info', `${c.name} is viewing the room`);

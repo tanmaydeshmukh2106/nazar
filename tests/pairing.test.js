@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HEARTBEAT, pairLink, parsePair, recipients, guardianState, guardianLine, phoneLine, homeLine } from '../src/pairing.js';
+import { HEARTBEAT, pairLink, parsePair, recipients, guardianState, guardianLine, phoneLine, homeLine, routeOf } from '../src/pairing.js';
 import { newKey } from '../src/relay.js';
 
 test('the QR link carries the code and the relay key, and reads back', () => {
@@ -110,4 +110,19 @@ test('the guardian line gives the frame rate and the battery', () => {
   const l = guardianLine({ health: 'ok', fps: 4.6, battery: 0.82, charging: true }, { state: 'ok', agoS: 3 });
   assert.equal(l.detail, '5 fps. Battery 82%, charging.');
   assert.equal(guardianLine({ health: 'ok' }, { state: 'ok', agoS: 3 }).detail, '');
+});
+
+test('pictures go only on a direct route: a relay at either end, or no route yet, is not direct', () => {
+  const stats = (local, remote, how = 'transport') => [
+    ...(how === 'transport' ? [{ id: 'T', type: 'transport', selectedCandidatePairId: 'P' }] : []),
+    { id: 'P', type: 'candidate-pair', state: 'succeeded', nominated: how !== 'transport', localCandidateId: 'L', remoteCandidateId: 'R' },
+    { id: 'L', type: 'local-candidate', candidateType: local }, { id: 'R', type: 'remote-candidate', candidateType: remote },
+  ];
+  assert.equal(routeOf(stats('host', 'host')), 'direct');
+  assert.equal(routeOf(stats('srflx', 'prflx')), 'direct');
+  assert.equal(routeOf(stats('host', 'relay')), 'relay');
+  assert.equal(routeOf(stats('relay', 'srflx', 'pair')), 'relay');
+  assert.equal(routeOf(stats('host', 'host', 'pair')), 'direct');
+  assert.equal(routeOf([{ id: 'P', type: 'candidate-pair', state: 'in-progress', localCandidateId: 'L', remoteCandidateId: 'R' }]), 'unknown');
+  assert.equal(routeOf([]), 'unknown');
 });

@@ -310,7 +310,9 @@ export class FamilyPhone {
     const f = this.f, r = f?.recv;
     if (!r || r.eventId !== m.eventId) return;
     r.done = true; clearTimeout(f.viewWait);
-    $('#fvMsg').hidden = false; $('#fvMsg').textContent = 'No recording of this alert. Recordings may be off on the guardian, or it is still being saved.';
+    $('#fvMsg').hidden = false;
+    $('#fvMsg').textContent = m.reason === 'direct' ? 'Recordings need a direct connection between the phones. Alerts still work.'
+      : 'No recording of this alert. Recordings may be off on the guardian, or it is still being saved.';
   }
   seeMsg(text) { const el = $('#famSeeMsg'); el.textContent = text; el.hidden = !text; }
   see() {

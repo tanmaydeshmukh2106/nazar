@@ -99,6 +99,18 @@ export function viewDecision({ enabled, viewers = 0, hasVideo }) {
   if (viewers >= VIEW.maxViewers) return { ok: false, reason: 'busy' };
   return { ok: true, reason: '' };
 }
+// The path a WebRTC link settled on, from its getStats() reports: 'direct' (phone to phone, through the home router
+// at most), 'relay' (through a relay server, which WebRTC falls back to when the phones cannot reach each other) or
+// 'unknown' (not connected yet). Camera pictures go only on 'direct': no video ever goes to a server.
+export function routeOf(reports) {
+  const byId = new Map(reports.map(r => [r.id, r]));
+  let pair = null;
+  for (const r of reports) if (r.type === 'transport' && r.selectedCandidatePairId) pair = byId.get(r.selectedCandidatePairId) || pair;
+  pair ||= reports.find(r => r.type === 'candidate-pair' && r.state === 'succeeded' && (r.selected || r.nominated)) || null;
+  const l = pair && byId.get(pair.localCandidateId), rm = pair && byId.get(pair.remoteCandidateId);
+  if (!l || !rm) return 'unknown';
+  return l.candidateType === 'relay' || rm.candidateType === 'relay' ? 'relay' : 'direct';
+}
 export const VIEW_DENIED = {
   off: 'Live view is off on the guardian phone.',
   novideo: 'The guardian has no picture to show right now.',

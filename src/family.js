@@ -1,6 +1,6 @@
 // Family phones: alerts, "I'm going" and a live stick-figure view, linked phone to phone with WebRTC (PeerJS).
 // The guardian keeps its code, so paired phones find it again after a restart; it sends a heartbeat every 10 s.
-import { HEARTBEAT, recipients } from './pairing.js';
+import { HEARTBEAT, recipients, routeOf } from './pairing.js';
 
 const PEERJS = 'https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js';
 const PREFIX = 'nazar-guard-';
@@ -20,6 +20,9 @@ function loadPeer() {
   }
   return loading;
 }
+
+// The route of a WebRTC connection (see routeOf in pairing.js).
+async function route(pc) { try { return pc ? routeOf([...(await pc.getStats()).values()]) : 'unknown'; } catch { return 'unknown'; } }
 
 export const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => ALPH[b % ALPH.length]).join('');
 export const cleanCode = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6);
@@ -111,18 +114,34 @@ export class FamilyHost {
   names() { return [...this.conns.values()].map(c => c.name); }
   phones() { return [...this.conns.values()].map(({ name, presence, rtt, testAt }) => ({ name, presence, rtt, testAt })); }
   phone(peer) { return this.conns.get(peer) || null; }
-  // Live view (FEATURES C7): a media call to one phone, phone to phone. Returns false if it could not start.
+  // True when the link to this phone runs phone to phone, with no relay server in between.
+  async direct(peerId) { return (await route(this.conns.get(peerId)?.conn.peerConnection)) === 'direct'; }
+  // Live view (FEATURES C7): a media call to one phone. The picture is held back until the call is known to run phone
+  // to phone, and checked every second after; a call through a relay server ends with onEnd('direct'), so no video
+  // ever goes to a server. Returns false if it could not start.
   call(peerId, stream, onEnd) {
+    let c = null;
     try {
-      const c = this.peer?.call(peerId, stream);
-      if (!c) return false;
+      c = this.peer?.call(peerId, stream);
+      const pc = c?.peerConnection, senders = pc?.getSenders?.().filter(s => s.track) || [];
+      if (!senders.length) { try { c?.close(); } catch {} return false; }
+      const held = senders.map(s => [s, s.track]);
+      for (const [s] of held) s.replaceTrack(null).catch(() => {});
       this.calls ??= new Map();
       this.calls.get(peerId)?.close?.();
       this.calls.set(peerId, c);
-      const done = () => { if (this.calls.get(peerId) === c) { this.calls.delete(peerId); onEnd?.(); } };
-      c.on('close', done); c.on('error', done);
+      const t0 = Date.now();
+      let shown = false;
+      const done = why => { clearInterval(t); if (this.calls.get(peerId) === c) { this.calls.delete(peerId); onEnd?.(why); } };
+      const t = setInterval(async () => {
+        const r = await route(pc);
+        if (this.calls.get(peerId) !== c) { clearInterval(t); return; }
+        if (r === 'relay' || (r === 'unknown' && !shown && Date.now() - t0 > 12000)) { done('direct'); try { c.close(); } catch {} return; }
+        if (r === 'direct' && !shown) { shown = true; for (const [s, tr] of held) s.replaceTrack(tr).catch(() => {}); }
+      }, 1000);
+      c.on('close', () => done()); c.on('error', () => done());
       return true;
-    } catch { return false; }
+    } catch { try { c?.close(); } catch {} return false; }
   }
   endCall(peerId) { const c = this.calls?.get(peerId); if (c) { this.calls.delete(peerId); try { c.close(); } catch {} } }
   toPeer(peerId, msg) { const e = this.conns.get(peerId); if (e) this.to(e, msg); }
