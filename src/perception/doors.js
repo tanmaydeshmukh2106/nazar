@@ -77,7 +77,7 @@ export class DoorWatch {
       if (!this.emb.ready) this.emb.load().catch(() => {});
       else this.check(now, video, zones, tracks);
     }
-    for (const z of zones) engine.setFactor(z.id, this.factor(z.id, now));
+    for (const z of zones) engine.setFactor(z.id, this.factor(z.id, now), this.stateOf(z.id, now));
   }
 
   check(now, video, zones, tracks) {

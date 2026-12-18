@@ -57,7 +57,7 @@ test('climbing next to the balcony door plays the voice at once and escalates af
   assert.ok(Math.abs(s.dFloor - 0.9) < 0.2, `placed ${s.dFloor.toFixed(2)} m from the door (feet off the floor)`);
   assert.equal(r.last().posture, 'climb');
   assert.ok(Math.abs(r.last().liftM - 0.45) < 0.08);
-  assert.match(r.last().status.detail, /climbing next to the Balcony door/);
+  assert.match(r.last().status.detail, /^Aaru is climbing next to the balcony door\. No adult is in view\. Voice playing/);
   // Nobody answers: escalate 5 s after it started.
   r.play(5, () => ({ child: { x: -1.75, z: 5.3, lift: 0.45 } }));
   const esc = r.events.find(e => e.type === 'escalate');

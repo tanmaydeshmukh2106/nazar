@@ -340,6 +340,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 .ev .bd { flex: 1; min-width: 0; }
 .ev .bd b { display: block; font-size: 15px; font-weight: 600; }
 .ev .bd span { color: var(--text-3); font-size: 13px; }
+.ev .bd span.why { display: block; color: var(--text-2); margin-top: 2px; }
 .ev .go { color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
 .story { font-size: 16px; color: var(--text); margin: 0; }
 .sug { border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 10px var(--s3); margin-top: var(--s2); }

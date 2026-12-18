@@ -4,7 +4,8 @@ import { Floor } from './floor.js';
 import { toPerson, Tracker } from './scene.js';
 import { upVector, POSTURE_WORDS } from './posture.js';
 import { CamHealth } from './perception/camhealth.js';
-import { Engine, Governor, labelOf, distractionWords } from './engine.js';
+import { Engine, Governor, labelOf } from './engine.js';
+import { sentence, theName } from './explain.js';
 import { Recorder } from './recorder.js';
 import { Advisor, fmtMin } from './advisor.js';
 import { Voice } from './voice.js';
@@ -179,36 +180,39 @@ function process(now) {
 function onEngine(a) {
   const name = childName();
   switch (a.type) {
+    // Every alert carries the engine's reasons (Alert v2 `why`) and one plain explanation built from them.
     case 'start': {
-      const ev = A.recorder.begin({ kind: 'zone', zoneId: a.zone.id, zoneKind: a.zone.kind, label: a.label, level: 'notice', aspect: A.aspect }, a.now, A.zones);
+      const why = sentence(a.s.why, name), the = theName(a.label);
+      const ev = A.recorder.begin({ kind: 'zone', zoneId: a.zone.id, zoneKind: a.zone.kind, label: a.label, level: 'notice', aspect: A.aspect, why }, a.now, A.zones);
       a.s.eventId = ev.id;
-      sendFamily(a.climb
-        ? { level: 'notice', title: `${name} is climbing next to the ${a.label}`, body: 'Nobody in reach.', eventId: ev.id }
-        : { level: 'notice', title: `${name} is heading to the ${a.label}`, body: `${isFinite(a.eta) && a.eta > 0 ? `About ${a.eta.toFixed(1)} s away.` : 'Very close.'} ${a.distraction ? `An adult is near, but ${distractionWords(a.distraction)}.` : 'Nobody in reach.'}`, eventId: ev.id });
+      sendFamily({ v: 2, level: 'notice', title: `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`, body: why, why: a.s.why, eventId: ev.id });
       break;
     }
     case 'voice': {
-      A.recorder.patch(a.s.eventId, { level: 'voice', voice: true });
+      const why = sentence(a.s.why, name), the = theName(a.label);
+      A.recorder.patch(a.s.eventId, { level: 'voice', voice: true, why });
       speakAlert(a.zone.id);
-      flash('voice', `${name}, ruko!`, a.climb ? `Climbing next to the ${a.label}` : `About to reach the ${a.label}`);
+      flash('voice', `${name}, ruko!`, a.climb ? `Climbing next to ${the}` : `About to reach ${the}`);
       // Once someone said "I'm going", later steps of the event reach the phones without ringing them.
-      sendFamily({ level: 'voice', title: `Nazar spoke to ${name}`, body: a.climb ? `${name} is climbing next to the ${a.label}.` : `${name} is about to reach the ${a.label}.`, eventId: a.s.eventId, ring: !a.s.acked });
+      sendFamily({ v: 2, level: 'voice', title: `Nazar spoke to ${name}`, body: why, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
     case 'voice-skipped': {
-      A.recorder.patch(a.s.eventId, { level: 'voice', skipped: true });
-      flash('voice', `${name} at the ${a.label}`, 'Voice limit reached here, so phones were alerted');
+      const why = sentence(a.s.why, name), the = theName(a.label);
+      A.recorder.patch(a.s.eventId, { level: 'voice', skipped: true, why });
+      flash('voice', `${name} at ${the}`, 'Voice limit reached here, so phones were alerted');
       voice.chime('voice');
-      sendFamily({ level: 'voice', title: `${name} is at the ${a.label}`, body: 'The voice limit for this hazard was reached, so only phones were alerted.', eventId: a.s.eventId, ring: !a.s.acked });
+      sendFamily({ v: 2, level: 'voice', title: `${name} is at ${the}`, body: `${why} The voice limit for this hazard was reached, so only phones were alerted.`, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
     case 'escalate': {
+      const the = theName(a.label);
       A.recorder.patch(a.s.eventId, { level: 'escalate' });
-      flash('escalate', 'No answer', `${name} is still near the ${a.label}`);
+      flash('escalate', 'No answer', `${name} is still near ${the}`);
       voice.chime('escalate');
-      sendFamily({ level: 'escalate', title: `Check on ${name} now`, body: `${name} has been near the ${a.label} for ${a.afterS ?? 15} s and nobody answered.`, eventId: a.s.eventId });
+      sendFamily({ v: 2, level: 'escalate', title: `Check on ${name} now`, body: `${name} has been near ${the} for ${a.afterS ?? 15} s and nobody answered. ${sentence(a.s.why, name)}`, why: a.s.why, eventId: a.s.eventId });
       break;
     }
     case 'climb': {
@@ -733,7 +737,7 @@ function evTitle(e) {
 function renderEvents() {
   const evs = A.recorder?.events || [];
   $('#evEmpty').hidden = evs.length > 0;
-  $('#evList').innerHTML = evs.map(e => `<li><button class="ev" data-ev="${e.id}"><span class="lv l-${esc(e.level)}"></span><span class="bd"><b>${esc(evTitle(e))}</b><span>${new Date(e.wall).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${e.outcome ? `, ${esc(e.outcome)}` : e.recording ? ', in progress' : ''}${e.acked ? `, ${esc(e.acked)} went` : ''}</span></span>${e.frames?.length ? '<span class="go">Replay</span>' : ''}</button></li>`).join('');
+  $('#evList').innerHTML = evs.map(e => `<li><button class="ev" data-ev="${e.id}"><span class="lv l-${esc(e.level)}"></span><span class="bd"><b>${esc(evTitle(e))}</b><span>${new Date(e.wall).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${e.outcome ? `, ${esc(e.outcome)}` : e.recording ? ', in progress' : ''}${e.acked ? `, ${esc(e.acked)} went` : ''}</span>${e.why ? `<span class="why">${esc(e.why)}</span>` : ''}</span>${e.frames?.length ? '<span class="go">Replay</span>' : ''}</button></li>`).join('');
   $$('#evList [data-ev]').forEach(b => { b.onclick = () => openReplay(b.dataset.ev); });
 }
 function renderEventsCount() { const n = A.recorder.events.length; $('#evCount').hidden = !n; $('#evCount').textContent = String(n); }
@@ -770,7 +774,7 @@ function openReplay(id) {
   $('#rpTitle').textContent = evTitle(ev);
   const t0 = ev.frames[0].t, t1 = ev.frames[ev.frames.length - 1].t, dur = Math.max(500, t1 - t0);
   rp = { ev, t0, dur, pos: 0, playing: true, last: 0, raf: 0 };
-  $('#rpMeta').textContent = `${new Date(ev.wall).toLocaleTimeString()}. ${ev.outcome ? ev.outcome + '. ' : ''}Stick figures only: Nazar never stores video. 0 s marks the alert.`;
+  $('#rpMeta').textContent = `${new Date(ev.wall).toLocaleTimeString()}. ${ev.why ? ev.why + ' ' : ''}${ev.outcome ? ev.outcome + '. ' : ''}Stick figures only: Nazar never stores video. 0 s marks the alert.`;
   $('#rpPlay').textContent = 'Pause';
   const frameAt = tt => { const f = ev.frames; let lo = 0, hi = f.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f[mid].t <= tt) lo = mid; else hi = mid - 1; } return f[lo]; };
   const step = ts => {
@@ -953,16 +957,12 @@ function renderLive() {
     const fac = (k, v, t) => `<div class="fac" title="${t}"><span>${k}<b>${v.toFixed(2)}</b></span><div class="bar"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></div></div>`;
     let facts = 'No child in view, so every hazard is quiet.';
     if (c) {
-      const parts = [];
-      if (isFinite(s.dFloor)) parts.push(`${s.dFloor.toFixed(1)} m from its edge`);
-      parts.push(s.vToward > 0.05 ? `closing at ${s.vToward.toFixed(2)} m/s` : 'not approaching');
-      if (s.eta === 0) parts.push('within reach now');
-      else if (isFinite(s.eta)) parts.push(`could reach it in ${s.eta.toFixed(1)} s`);
-      facts = `${parts.join(', ')}. ${s.supervised ? (s.supReason === 'reach' ? 'An adult is within reach.' : 'An adult can get there first.') : 'No adult can step in.'}`;
-      const door = A.mode === 'live' ? A.doors?.stateOf(top.z.id, now) : null;
-      if (door === 'closed') facts += ` The ${thingOf(top.z)} is closed, so it counts for a tenth.`;
-      else if (door === 'unknown') facts += ` Nazar cannot tell if the ${thingOf(top.z)} is open, so it counts it as open.`;
-      if (top.z.kind === 'stove' && eng.listening) facts += eng.cooking(now) ? ' Cooking heard, so the stove counts in full.' : eng.stoveIdle(now) ? ' No cooking heard for 10 minutes, so the stove counts for 0.6.' : '';
+      // The same explanation the alerts carry, then what the severity was weighted by.
+      facts = sentence(s.why, name);
+      const door = s.why?.state;
+      if (door === 'closed') facts += ' Closed, it counts for a tenth.';
+      else if (door === 'unknown') facts += ' Until Nazar can tell, it counts as open.';
+      if (top.z.kind === 'stove' && eng.stoveIdle(now)) facts += ' No cooking heard for 10 minutes, so the stove counts for 0.6.';
     }
     const left = CFG.voiceBudget.max - s.voiceTimes.filter(t => now - t < CFG.voiceBudget.windowMs).length;
     body = `<div class="nm" style="font-weight:700">${esc(labelOf(top.z))}</div>

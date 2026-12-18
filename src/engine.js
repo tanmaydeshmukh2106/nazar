@@ -3,6 +3,7 @@
 import { CFG, HAZARDS, DISTRACTION_CAUSE } from './config.js';
 import { Posture, stageFor, heightForAge, placeLifted } from './posture.js';
 import { Supervision } from './supervision.js';
+import { whyOf, sentence, theName } from './explain.js';
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -20,14 +21,10 @@ function fresh() {
     voiceTimes: [], eventId: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false,
     S: 0, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0,
     contact: false, supervised: false, supReason: '', seg: null, near: null, climbNear: false, escMs: null,
-    adultD: Infinity, distraction: null,
+    adultD: Infinity, distraction: null, why: null,
   };
 }
 
-// "may be distracted (doorbell heard)", for an adult who is near the child just after a distraction sound.
-export function distractionWords(cause) {
-  return cause ? `may be distracted (${cause.toLowerCase()} heard)` : 'may be distracted';
-}
 
 export const labelOf = z => z.label || (HAZARDS[z.kind] || HAZARDS.stove).label;
 
@@ -36,6 +33,7 @@ export class Engine {
     this.emit = emit || (() => {});
     this.zones = []; this.zs = new Map();
     this.factors = new Map();
+    this.states = new Map();
     this.profile = { name: 'Aaru', stage: 'crawler' };
     this.floor = null;
     this.up = null;
@@ -72,10 +70,11 @@ export class Engine {
   setZones(zones) {
     this.zones = zones;
     for (const z of zones) if (!this.zs.has(z.id)) this.zs.set(z.id, fresh());
-    for (const id of [...this.zs.keys()]) if (!zones.some(z => z.id === id)) { this.zs.delete(id); this.factors.delete(id); }
+    for (const id of [...this.zs.keys()]) if (!zones.some(z => z.id === id)) { this.zs.delete(id); this.factors.delete(id); this.states.delete(id); }
   }
-  // Scales a hazard's severity, for example 0.1 while a taught door is seen closed. Unset means 1.
-  setFactor(id, f) { this.factors.set(id, f); }
+  // Scales a hazard's severity, for example 0.1 while a taught door is seen closed. Unset means 1. `state` (open,
+  // closed, unknown) is kept for explaining alerts.
+  setFactor(id, f, state = null) { this.factors.set(id, f); this.states.set(id, state); }
   // S(t): the hazard's severity times its door factor. A stove counts for 0.6 once sound cues have listened for 10
   // minutes without hearing cooking (hobs stay hot); in full while cooking is heard, and always when nothing listens.
   severity(z, hz) {
@@ -177,6 +176,7 @@ export class Engine {
     const distraction = sup.distracted && this.sup.judge(now, nearD, eta, posture, true).supervised ? this.sup.cause : null;
     Object.assign(s, { S, P, A, G, Rraw: S * P * A, R: S * P * A * G, dFloor, dEff, eta, vToward, contact,
       supervised: sup.supervised, supReason: sup.reason, near: nearPt, climbNear, adultD: nearD, distraction });
+    s.why = whyOf(s, { label: labelOf(z), kind: z.kind, state: this.states.get(z.id), cooking: z.kind === 'stove' && this.listening && this.cooking(now), posture });
   }
 
   _ladder(z, s, now, child) {
@@ -322,11 +322,11 @@ export class Engine {
     if (esc) return { level: 'escalate', title: `No answer: ${labelOf(esc)}`, detail: `Nobody answered for ${Math.round((this.zs.get(esc.id).escMs ?? CFG.ladder.escalateMs) / 1000)} s. Every family phone is ringing.`, zoneId: esc.id };
     if (top && top.s.state === 'voice') return {
       level: 'voice', title: `${name}, ruko!`, zoneId: top.z.id,
-      detail: `${name} is ${top.s.climbNear ? 'climbing next to' : 'about to reach'} the ${labelOf(top.z)}. ${top.s.skipped ? 'Voice limit reached here, so only phones were alerted.' : 'Voice playing in the room.'}${top.s.acked ? ` ${top.s.acked} is going.` : ' Every family phone alerted.'}`,
+      detail: `${sentence(top.s.why, name)} ${top.s.skipped ? 'Voice limit reached here, so only phones were alerted.' : 'Voice playing in the room.'}${top.s.acked ? ` ${top.s.acked} is going.` : ' Every family phone alerted.'}`,
     };
     if (top && top.s.state === 'notice') return {
-      level: 'notice', title: `Heading to the ${labelOf(top.z)}`, zoneId: top.z.id,
-      detail: `${isFinite(top.s.eta) && top.s.eta > 0 ? `About ${top.s.eta.toFixed(1)} s away.` : 'Very close.'} ${top.s.acked ? `${top.s.acked} is going.` : top.s.distraction ? `An adult is near, but ${distractionWords(top.s.distraction)}. Nearest family phone alerted.` : 'Nobody in reach. Nearest family phone alerted.'}`,
+      level: 'notice', title: `${top.s.climbNear ? 'Climbing next to' : top.s.vToward > 0.05 ? 'Heading to' : 'Near'} ${theName(labelOf(top.z))}`, zoneId: top.z.id,
+      detail: `${sentence(top.s.why, name)} ${top.s.acked ? `${top.s.acked} is going.` : 'Nearest family phone alerted.'}`,
     };
     if (posture === 'climb') return nearD <= CFG.reach.adultReachM
       ? { level: 'calm', title: 'Adult in reach', detail: `${name} is climbing, and an adult can step in. Staying silent.` }

@@ -72,11 +72,11 @@ test('the distraction is named in the notice and in the watching status', () => 
   const snap = eng.step(1000, [track(1, 'child', 0, 2.0), track(2, 'adult', 1.2, 2.0)]);
   assert.equal(snap.status.title, 'Watching more closely');
   assert.equal(snap.status.detail, 'Doorbell heard. Watching more closely for 89 s.');
-  // Lingering by the door with the adult near: the notice names the doorbell instead of "Nobody in reach".
+  // Lingering by the door with the adult near: the notice names the doorbell instead of saying nobody can step in.
   let s = null;
   for (let t = 1000; t < 4000; t += DT) s = eng.step(t, [track(1, 'child', 0, 4.4), track(2, 'adult', 1.2, 4.4)]).status;
   assert.equal(s.level, 'notice');
-  assert.match(s.detail, /An adult is near, but may be distracted \(doorbell heard\)/);
+  assert.match(s.detail, /An adult is 1\.2 m away, but may be distracted \(doorbell heard\)\./);
   // A restart forgets the doorbell.
   eng.reset();
   assert.equal(eng.sup.distracted(5000), false);
