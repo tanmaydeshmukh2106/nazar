@@ -53,6 +53,8 @@ export class Engine {
   setFactor(id, f) { this.factors.set(id, f); }
   severity(z, hz) { return (z.S ?? hz.S) * (this.factors.get(z.id) ?? 1); }
   state(id) { return this.zs.get(id); }
+  // After the voice: true while the child has not turned back and the hazard is still at the voice level.
+  stillGoing(id) { const s = this.zs.get(id); return !!s && s.voiced && !s.turnedBack && s.state === 'voice'; }
 
   // Where the hazard meets the floor: its floor line when set (wall items), else the bottom edge of its box.
   segment(z) {

@@ -60,6 +60,18 @@ test('the same approach stays silent while the door is seen closed, and acts aga
   assert.ok(again.events.some(e => e.type === 'voice'), 'open again: the voice plays');
 });
 
+test('after the voice, the child counts as still going until they turn back', () => {
+  const { eng, events } = setup();
+  let { now, z } = approach(eng, { events, untilEvent: ['voice'] });
+  assert.equal(eng.stillGoing('door'), true, 'right after the voice');
+  for (let i = 0; i < 20; i++) { now += DT; z += 0.4 * DT / 1000; eng.step(now, [track(1, 'child', 0, z, 0, 0.4)]); }
+  assert.equal(eng.stillGoing('door'), true, 'still heading for the door');
+  for (let i = 0; i < 30; i++) { now += DT; z -= 0.8 * DT / 1000; eng.step(now, [track(1, 'child', 0, z, 0, -0.8)]); }
+  assert.ok(events.some(e => e.type === 'turned-back'), 'turned back');
+  assert.equal(eng.stillGoing('door'), false, 'not after turning back');
+  assert.equal(eng.stillGoing('nothing'), false, 'unknown hazard');
+});
+
 test('a wall item is measured from its floor line, not from the bottom of its box', () => {
   const eng = new Engine(() => {});
   eng.setFloor(assumedFloor());
