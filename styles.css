@@ -197,10 +197,10 @@ a { color: var(--text); text-underline-offset: 3px; }
 .cta-link { color: var(--text); font-size: 15px; font-weight: 500; text-decoration: underline; text-underline-offset: 5px; text-decoration-color: var(--line-2); }
 .cta-link:hover { text-decoration-color: var(--text); }
 .cta-note { color: var(--text-3); font-size: 14px; margin: var(--s3) 0 0; }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); margin: 0 0 var(--s7); padding: var(--s4) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
-.stats div { display: flex; flex-direction: column-reverse; gap: 6px; }
-.stats dd { margin: 0; font: 600 28px/1.1 var(--mono); color: var(--text); }
-.stats dt { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); }
+.lstats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); margin: 0 0 var(--s7); padding: var(--s4) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.lstats div { display: flex; flex-direction: column-reverse; gap: 6px; }
+.lstats dd { margin: 0; font: 600 28px/1.1 var(--mono); color: var(--text); }
+.lstats dt { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); }
 .verify { width: 100%; border-collapse: collapse; font-size: 15px; }
 .verify th { text-align: left; font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--text-3); padding: 0 var(--s4) var(--s2) 0; border-bottom: 1px solid var(--line-2); }
 .verify td { padding: var(--s3) var(--s4) var(--s3) 0; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--text-2); }
@@ -598,7 +598,7 @@ a { color: var(--text); text-underline-offset: 3px; }
   .verify tr { display: block; padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
   .verify td { display: block; border: 0; padding: 0; width: auto; }
   .verify td:first-child { width: auto; margin-bottom: 4px; }
-  .stats { grid-template-columns: 1fr; }
+  .lstats { grid-template-columns: 1fr; }
   .hero { padding-top: var(--s6); }
   .hero h1 { font-size: 40px; }
   .mode { display: none; }
