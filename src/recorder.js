@@ -8,7 +8,12 @@ function pack(pts) {
 }
 
 export class Recorder {
-  constructor() { this.buf = []; this.events = []; this.open = new Set(); this.last = -1e9; this.seq = 1; this.version = 0; }
+  // Event ids carry a tag for this session, so a family phone asking for an older alert's recording after a restart
+  // never gets a newer event that happens to have the same number.
+  constructor() {
+    this.buf = []; this.events = []; this.open = new Set(); this.last = -1e9; this.seq = 1; this.version = 0;
+    this.tag = Math.random().toString(36).slice(2, 7);
+  }
 
   push(now, tracks) {
     if (now - this.last < 60) return;
@@ -26,7 +31,7 @@ export class Recorder {
 
   begin(info, now, zones) {
     const ev = {
-      id: 'e' + this.seq++, t: now, wall: Date.now(), endT: null, outcome: '', level: 'notice', voice: false,
+      id: `e${this.tag}-${this.seq++}`, t: now, wall: Date.now(), endT: null, outcome: '', level: 'notice', voice: false,
       acked: null, recording: true, zones: (zones || []).map(z => ({ ...z })), frames: this.buf.slice(), ...info,
     };
     this.events.unshift(ev);
