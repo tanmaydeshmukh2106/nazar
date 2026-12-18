@@ -44,14 +44,16 @@ export function uptimeText(ms) {
 
 // A benchmark measures the next `ms` of guarding with fresh samples, then keeps the result.
 export class Bench {
-  constructor(ms = 10000) { this.ms = ms; this.at = null; this.result = null; }
-  start(now) { this.at = now; this.result = null; }
-  running(now) { return this.at != null && this.result == null && now - this.at < this.ms; }
+  constructor(ms = 10000) { this.ms = ms; this.at = null; this.result = null; this.done = false; }
+  start(now) { this.at = now; this.result = null; this.done = false; }
+  running(now) { return this.at != null && !this.done && now - this.at < this.ms; }
   left(now) { return this.running(now) ? Math.ceil((this.ms - (now - this.at)) / 1000) : 0; }
-  // Call every tick; returns true once, when the run has just finished and `take()` was stored.
-  tick(now, take) {
-    if (this.at == null || this.result != null || now - this.at < this.ms) return false;
-    this.result = take(); return true;
+  // Call every tick; returns true once, when the run has just finished. `take()` is stored only if `ok` accepts it,
+  // so a run that saw no frames (paused, tab hidden) leaves result null instead of an empty table.
+  tick(now, take, ok = r => r != null) {
+    if (this.at == null || this.done || now - this.at < this.ms) return false;
+    const r = take();
+    this.done = true; this.result = ok(r) ? r : null; return true;
   }
 }
 

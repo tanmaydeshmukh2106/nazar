@@ -1139,12 +1139,13 @@ function healthData() {
   ];
   const busy = A.bench.running(now);
   const bench = busy ? `Measuring the next 10 s of guarding, ${A.bench.left(now)} s left.`
-    : res ? `Showing the 10 s benchmark that ended at ${new Date(A.bench.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : 'Showing the latest frames.';
+    : res ? `Showing the 10 s benchmark that ended at ${new Date(A.bench.endedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+    : A.bench.done ? 'The benchmark saw no frames. Run it while Nazar is watching the room.' : 'Showing the latest frames.';
   return { tiles, models, rows, bench, busy };
 }
 function healthTick(force) {
   const now = performance.now();
-  if (A.bench.tick(now, () => perf.summary())) A.bench.endedAt = Date.now();
+  if (A.bench.tick(now, () => perf.summary(), r => !!r.track?.count)) A.bench.endedAt = Date.now();
   if (!healthView.on || (!force && now - (A.hvAt || 0) < 1000)) return;
   A.hvAt = now;
   healthView.render(healthData());

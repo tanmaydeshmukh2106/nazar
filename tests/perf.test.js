@@ -46,6 +46,15 @@ test('a benchmark runs for its time, then keeps its result once', () => {
   assert.ok(!b.running(12000));
 });
 
+test('a benchmark that saw no frames keeps no result', () => {
+  const b = new Bench(10000);
+  b.start(0);
+  assert.equal(b.tick(10500, () => ({}), r => Object.keys(r).length > 0), true);
+  assert.equal(b.result, null);
+  assert.ok(!b.running(10600));
+  assert.equal(b.tick(11000, () => ({ track: 1 })), false, 'once');
+});
+
 test('the frame rate is measured from processed frames, and falls to 0 when they stop', () => {
   const r = new Rate(3000);
   for (let t = 0; t <= 3000; t += 100) r.add(t);
