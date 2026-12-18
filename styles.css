@@ -311,7 +311,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 .feed li { font-size: 14px; padding: var(--s2) 10px; border-radius: var(--r-ctl); border: 1px solid var(--line); border-left: 3px solid var(--line-2); color: var(--text-2); }
 .feed li b { display: block; font-size: 14px; color: var(--text); font-weight: 600; }
 .feed li .t { color: var(--text-3); font: 400 12px var(--mono); float: right; margin-left: var(--s2); }
-.feed li.l-notice { border-left-color: var(--notice); } .feed li.l-voice { border-left-color: var(--voice); } .feed li.l-ack { border-left-color: var(--calm); }
+.feed li.l-notice { border-left-color: var(--notice); } .feed li.l-voice { border-left-color: var(--voice); } .feed li.l-ack, .feed li.l-calm { border-left-color: var(--calm); }
 .feed li.l-escalate, .feed li.l-sos { border-left-color: var(--escalate); } .feed li.l-info { border-left-color: var(--text-3); }
 .pair { display: grid; grid-template-columns: 132px 1fr; gap: var(--s3); align-items: center; border: 1px solid var(--line); border-radius: var(--r-panel); padding: var(--s3); margin-bottom: var(--s3); }
 .pair .qr { background: #fff; border-radius: var(--r-ctl); padding: 6px; line-height: 0; }

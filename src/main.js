@@ -184,7 +184,8 @@ function onEngine(a) {
       A.recorder.patch(a.s.eventId, { level: 'voice', voice: true });
       speakAlert(a.zone.id);
       flash('voice', `${name}, ruko!`, `About to reach the ${a.label}`);
-      sendFamily({ level: 'voice', title: `Nazar spoke to ${name}`, body: `${name} is about to reach the ${a.label}.`, eventId: a.s.eventId });
+      // Once someone said "I'm going", later steps of the event reach the phones without ringing them.
+      sendFamily({ level: 'voice', title: `Nazar spoke to ${name}`, body: `${name} is about to reach the ${a.label}.`, eventId: a.s.eventId, ring: !a.s.acked });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -192,7 +193,7 @@ function onEngine(a) {
       A.recorder.patch(a.s.eventId, { level: 'voice', skipped: true });
       flash('voice', `${name} at the ${a.label}`, 'Voice limit reached here, so phones were alerted');
       voice.chime('voice');
-      sendFamily({ level: 'voice', title: `${name} is at the ${a.label}`, body: 'The voice limit for this hazard was reached, so only phones were alerted.', eventId: a.s.eventId });
+      sendFamily({ level: 'voice', title: `${name} is at the ${a.label}`, body: 'The voice limit for this hazard was reached, so only phones were alerted.', eventId: a.s.eventId, ring: !a.s.acked });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -209,14 +210,15 @@ function onEngine(a) {
       break;
     }
     case 'end': {
-      const ev = A.recorder.get(a.s.eventId);
-      if (ev) A.recorder.end(ev.id, a.now, { outcome: ev.outcome || a.outcome });
-      sendFamily({ level: 'clear', eventId: a.s.eventId }, true);
+      const ev = A.recorder.get(a.s.eventId), outcome = ev?.outcome || a.outcome;
+      if (ev) A.recorder.end(ev.id, a.now, { outcome });
+      // Phones that were alerted about this event learn how it ended.
+      sendFamily({ level: 'clear', eventId: a.s.eventId, title: `The ${a.label} alert is over`, body: `${outcome}.` }, true);
       break;
     }
     case 'ack': {
       for (const s of A.zones.map(z => A.engine.state(z.id))) if (s && (s.state !== 'watch' || s.pendingEnd != null) && s.eventId) A.recorder.patch(s.eventId, { acked: a.by });
-      sendFamily({ level: 'ack', title: `${a.by} is going`, body: 'The other phones will not be alerted.' });
+      sendFamily({ level: 'ack', by: a.by, title: `${a.by} is going`, body: 'The other phones will not be alerted.' });
       break;
     }
     case 'sos': {
@@ -271,7 +273,7 @@ function sendFamily(al, quiet = false) {
   A.famFeed = A.famFeed.slice(0, 20);
   const who = A.mode === 'sim' ? 'Mum’s phone' : A.host?.count ? `Sent to ${A.host.count} ${A.host.count === 1 ? 'phone' : 'phones'}` : 'Family alert';
   if (al.level !== 'info') toast(`${who}: ${al.title}`, al.body || '', al.level);
-  if (A.mode === 'sim' && al.level !== 'info') A.simPhone = { ...al, active: al.level !== 'ack' };
+  if (A.mode === 'sim' && al.level !== 'info') A.simPhone = { ...al, active: al.level !== 'ack' && al.ring !== false };
   renderFamilyCard();
 }
 

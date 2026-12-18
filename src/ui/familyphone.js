@@ -88,7 +88,7 @@ export class FamilyPhone {
     S.famName = name; this.h.save(); this.h.voice.unlock();
     $('#famErr').textContent = ''; $('#famConnect').disabled = true; this.conn('connecting');
     this.leave();
-    const fc = new FamilyClient(), f = { name, frame: null, hb: null, active: null, alerts: [], raf: 0, tick: 0, slow: 0, opened: false, offline: false, linked: false };
+    const fc = new FamilyClient(), f = { name, frame: null, hb: null, active: null, alerts: [], raf: 0, tick: 0, slow: 0, opened: false, offline: false, linked: false, seen: new Set(), going: null };
     this.fc = fc; this.f = f;
     try {
       await fc.connect(code, name, { onStatus: s => this.conn(s), onMessage: m => this.message(m) }, this.where);
@@ -145,10 +145,21 @@ export class FamilyPhone {
       return;
     }
     if (m.type !== 'alert') return;
-    if (m.level === 'clear') { if (f.active && f.active.eventId === m.eventId) this.hide(); return; }
+    if (m.level === 'clear') {
+      if (f.active && f.active.eventId === m.eventId) this.hide();
+      if (m.title && f.seen.delete(m.eventId)) this.add({ level: 'calm', title: m.title, body: m.body, at: m.at });
+      return;
+    }
+    if (m.level === 'ack') {
+      // The guardian's echo of this phone's own answer confirms it rather than adding a second line.
+      if (f.going && m.by === f.name) { f.going.body = 'The other phones were told.'; f.going = null; this.list(); }
+      else this.add(m);
+      if (f.active) this.hide();
+      return;
+    }
+    if (m.eventId) f.seen.add(m.eventId);
     this.add(m);
-    if (m.level === 'ack') { if (f.active) this.hide(); return; }
-    if (BUZZ[m.level]) {
+    if (BUZZ[m.level] && m.ring !== false) {
       this.show(m, true);
       this.h.voice.chime(m.level === 'notice' ? 'notice' : m.level === 'voice' ? 'voice' : 'sos');
       this.h.voice.vibrate(BUZZ[m.level]);
@@ -169,8 +180,9 @@ export class FamilyPhone {
   going() {
     const f = this.f;
     if (!f) return;
-    this.fc?.send({ type: 'ack', by: f.name, eventId: f.active?.eventId });
-    this.add({ level: 'ack', title: 'You are going', body: 'The other phones were told.', at: Date.now() });
+    const sent = !!this.fc?.send({ type: 'ack', by: f.name, eventId: f.active?.eventId });
+    f.going = sent ? { level: 'ack', title: 'You are going', body: 'Telling the other phones.', at: Date.now() } : null;
+    this.add(f.going || { level: 'escalate', title: 'Not sent', body: 'This phone has lost its link to the guardian, so the other phones may still be alerted.', at: Date.now() });
     this.hide();
   }
 
