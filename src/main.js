@@ -84,7 +84,7 @@ function route() {
   }
   else if (path === '/guard') { show('monitor'); startGuard(); }
   else if (path === '/family' || path.startsWith('/family/')) { show('family'); famPhone.open(parsePair(location.hash)); }
-  else { show('landing'); document.title = 'Nazar: a guardian for the seconds no one is watching'; window.scrollTo(0, 0); }
+  else { show('landing'); document.title = 'Nazar: stops toddlers before danger'; window.scrollTo(0, 0); }
 }
 let lab = null;
 window.addEventListener('hashchange', route);
