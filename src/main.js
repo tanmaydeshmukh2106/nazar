@@ -411,11 +411,11 @@ function pairing() {
 }
 // What the heartbeat tells family phones every 10 s.
 function heartbeat() {
-  const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
+  const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery, w = watcher();
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : held() ? 'held' : A.camHealth?.health.word || 'ok',
     fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: !!A.capture && A.capture.mode !== 'off',
-    nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: watcher()?.name ?? null,
+    nap: !!A.engine?.nap.on, napAvail: !!A.zones?.some(z => z.kind === 'bed'), watcher: w?.name ?? null, watcherId: w?.peer ?? null,
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
 }

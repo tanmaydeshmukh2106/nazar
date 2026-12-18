@@ -134,7 +134,8 @@ export class FamilyPhone {
     if (m.type === 'hb') {
       f.hb = m; this.setLive(m.live); this.setRec(m.rec); this.guard();
       $('#famNapRow').hidden = !m.napAvail;
-      this.watchingMe = !!m.watcher && m.watcher === (this.h.settings.famName || 'Family');
+      // By link, not by name: two phones can share a name.
+      this.watchingMe = !!m.watcherId && m.watcherId === this.fc?.peer?.id;
       $('#famWatch').textContent = this.watchingMe ? 'Stop watching' : 'I’m watching';
       $('#famWatchMsg').textContent = this.watchingMe ? 'You are watching. Alone notices come to you first, for up to 20 minutes.'
         : m.watcher ? `${m.watcher} is watching.` : 'Say you are keeping an eye on the child. Alone notices come to you first.';
