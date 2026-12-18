@@ -112,3 +112,11 @@ export function viewerLine(names) {
 }
 // Seconds left in a view that started at `at` (ms), with the extension if it was asked for.
 export const viewLeft = (at, extended, now) => Math.max(0, Math.ceil((at + (VIEW.secs + (extended ? VIEW.extendS : 0)) * 1000 - now) / 1000));
+
+// The family home headline (DESIGN 4.5): while the guardian is only watching and the child is in its view, "Aaru is
+// safe." over the guardian's own sentence; anything else shows the guardian's status as it is. people: frame people.
+export function homeLine(st = {}, people = [], child = 'Your child') {
+  const quiet = (st.level === 'calm' || st.level === 'watch') && st.title === 'Watching';
+  if (quiet && people.some(p => p.r === 'c')) return { level: st.level, title: `${child} is safe.`, detail: st.detail || '' };
+  return { level: st.level || 'idle', title: st.title || 'Watching', detail: st.detail || '' };
+}

@@ -2,7 +2,7 @@
 // stick-figure view, alerts with the reason, and "I'm going" so two people do not run. Where the person is (at
 // home or away) decides who gets notices. host: { settings, save, voice }.
 import { FamilyClient, cleanCode } from '../family.js';
-import { guardianState, guardianLine, alertUi, agoText, ringDue, VIEW_DENIED } from '../pairing.js';
+import { guardianState, guardianLine, alertUi, agoText, ringDue, VIEW_DENIED, homeLine } from '../pairing.js';
 import { FAMILY_JOINTS, FAMILY_BONES } from '../config.js';
 import * as D from '../draw.js';
 
@@ -148,8 +148,8 @@ export class FamilyPhone {
     if (m.type === 'view-denied') { this.closeView(false); this.seeMsg(VIEW_DENIED[m.reason] || VIEW_DENIED.direct); return; }
     if (m.type === 'frame') {
       f.frame = m;
-      const st = m.st || {};
-      this.status(st.level || 'idle', st.title || 'Watching', st.detail || '');
+      const h = homeLine(m.st, m.people, m.child || 'Your child');
+      this.status(h.level, h.title, h.detail);
       return;
     }
     if (m.type === 'hello') {

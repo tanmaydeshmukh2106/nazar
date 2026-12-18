@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HEARTBEAT, pairLink, parsePair, recipients, guardianState, guardianLine, phoneLine } from '../src/pairing.js';
+import { HEARTBEAT, pairLink, parsePair, recipients, guardianState, guardianLine, phoneLine, homeLine } from '../src/pairing.js';
 import { newKey } from '../src/relay.js';
 
 test('the QR link carries the code and the relay key, and reads back', () => {
@@ -92,4 +92,13 @@ test('live view: off by default, needs a picture, two viewers at most, 60 s plus
   assert.equal(viewLeft(0, false, 59001), 1);
   assert.equal(viewLeft(0, false, 61000), 0);
   assert.equal(viewLeft(0, true, 61000), 59);
+});
+
+test('family home: "Aaru is safe." only while just watching with Aaru in view', () => {
+  const st = { level: 'watch', title: 'Watching', detail: 'Aaru is in view, with no adult nearby.' };
+  assert.deepEqual(homeLine(st, [{ r: 'c' }], 'Aaru'), { level: 'watch', title: 'Aaru is safe.', detail: st.detail });
+  assert.equal(homeLine(st, [{ r: 'a' }], 'Aaru').title, 'Watching', 'not when Aaru is out of view');
+  assert.equal(homeLine({ level: 'voice', title: 'Aaru, ruko!' }, [{ r: 'c' }], 'Aaru').title, 'Aaru, ruko!');
+  assert.equal(homeLine({ level: 'calm', title: 'Aaru is asleep' }, [{ r: 'c' }], 'Aaru').title, 'Aaru is asleep');
+  assert.equal(homeLine(undefined, undefined).level, 'idle');
 });
