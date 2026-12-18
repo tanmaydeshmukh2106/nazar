@@ -527,6 +527,10 @@ a { color: var(--text); text-underline-offset: 3px; }
 .modal-card { width: min(920px, 100%); background: var(--ink-1); border: 1px solid var(--line-2); border-radius: var(--r-panel); padding: var(--s4); }
 .modal-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--s3); }
 #rpCanvas { width: 100%; aspect-ratio: 16 / 9; display: block; border-radius: var(--r-ctl); background: var(--ink-0); }
+.rp-media.two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.rp-media img, .rp-media video { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; display: block; border-radius: var(--r-ctl); background: var(--ink-0); }
+@media (max-width: 560px) { .rp-media.two { grid-template-columns: 1fr; } }
+#stRec { margin: var(--s2) 0; }
 .rp-ctrl { display: flex; align-items: center; gap: var(--s3); margin: var(--s3) 0 4px; }
 .rp-ctrl input { flex: 1; accent-color: var(--text); }
 

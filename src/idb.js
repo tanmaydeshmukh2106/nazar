@@ -1,5 +1,5 @@
 // A small key-value layer over IndexedDB. One database for the app; data in it stays in this browser on this phone.
-const NAME = 'nazar', VERSION = 1, STORES = ['voice'];
+const NAME = 'nazar', VERSION = 2, STORES = ['voice', 'rec'];
 let opening = null;
 
 function open() {

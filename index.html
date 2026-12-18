@@ -266,8 +266,8 @@
 <div class="modal" id="replay" hidden>
   <div class="modal-card">
     <div class="modal-h"><b id="rpTitle">Replay</b><button class="icon-btn" id="rpClose" aria-label="Close replay"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
-    <canvas id="rpCanvas"></canvas>
-    <div class="rp-ctrl"><button class="btn sm" id="rpPlay">Pause</button><input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Replay position"><span id="rpTime" class="mono sm">0.0 s</span></div>
+    <div class="rp-media" id="rpMedia"><canvas id="rpCanvas"></canvas><img id="rpSnap" alt="Snapshot at this moment" hidden><video id="rpVideo" playsinline muted controls hidden></video></div>
+    <div class="rp-ctrl"><button class="btn sm" id="rpPlay">Pause</button><button class="btn sm" id="rpVid" hidden>Video</button><input type="range" id="rpSeek" min="0" max="1000" value="0" aria-label="Replay position"><span id="rpTime" class="mono sm">0.0 s</span></div>
     <p class="muted sm" id="rpMeta"></p>
   </div>
 </div>

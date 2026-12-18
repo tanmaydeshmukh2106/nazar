@@ -28,6 +28,8 @@ import { DoorWatch } from './perception/doors.js';
 import { overlaps, DOOR } from './hazardstate.js';
 import { SCENARIOS, scenarioById, judge, groupOf } from './scenarios.js';
 import { loadRoom3D } from './ui/room3d.js';
+import { Capture, clearRecordings } from './capture.js';
+import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -41,7 +43,7 @@ const store = {
 };
 const DEFAULTS = {
   name: 'Aaru', sayName: '', ageMonths: null, stage: 'crawler', lang: 'hi', phraseHi: callText('hi'), phraseEn: callText('en'),
-  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null, liveView: false,
+  rhyme: true, useClip: false, sound: false, privacy: false, model: 'full', cameraId: '', zones: [], sheet: null, walk: null, statureCm: 165, statureUnsure: false, setupDone: false, setupStep: 0, guide: false, famName: '', famWhere: 'home', pair: null, join: null, liveView: false, recordings: 'off', simRec: 'snaps',
 };
 const settings = { ...DEFAULTS, ...store.get('nazar.settings', {}) };
 const save = () => store.set('nazar.settings', settings);
@@ -105,6 +107,8 @@ function initPipeline() {
 
 function setMode(mode) {
   A.mode = mode;
+  A.capture?.flush();
+  A.capture = new Capture({ mode: recMode(), persist: mode === 'live', stream: () => pictureStream(REC.videoW, REC.videoH, 15), onError: recFailed });
   $('#viewWrap').classList.toggle('sim', mode === 'sim');
   $('#monMode').textContent = mode === 'sim' ? 'Simulation' : 'Guarding';
   $('#caption').hidden = mode !== 'sim';
@@ -192,7 +196,9 @@ function onEngine(a) {
       const why = sentence(a.s.why, name), the = theName(a.label);
       const ev = A.recorder.begin({ kind: 'zone', zoneId: a.zone.id, zoneKind: a.zone.kind, label: a.label, level: 'notice', aspect: A.aspect, why }, a.now, A.zones);
       a.s.eventId = ev.id;
-      sendFamily({ v: 2, level: 'notice', title: `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`, body: why, why: a.s.why, eventId: ev.id });
+      const title = `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`;
+      sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id });
+      A.capture?.start(ev.id, a.now, { title, level: 'notice' });
       break;
     }
     case 'voice': {
@@ -225,12 +231,14 @@ function onEngine(a) {
     case 'climb': {
       const ev = A.recorder.begin({ kind: 'climb', label: 'Climbing', level: 'notice', aspect: A.aspect }, a.now, A.zones);
       a.ev.eventId = ev.id;
+      A.capture?.start(ev.id, a.now, { title: `${name} is climbing`, level: 'notice' });
       sendFamily({ level: 'notice', title: `${name} is climbing`, body: 'Not next to a window, balcony door or stairs. Nobody in reach.', eventId: ev.id });
       break;
     }
     case 'climb-end': {
       if (!a.ev.eventId) break;
       A.recorder.end(a.ev.eventId, a.now, { outcome: a.outcome });
+      A.capture?.end(a.ev.eventId, a.now);
       sendFamily({ level: 'clear', eventId: a.ev.eventId, title: 'The climbing alert is over', body: `${a.outcome}.` }, true);
       break;
     }
@@ -242,6 +250,7 @@ function onEngine(a) {
     case 'end': {
       const ev = A.recorder.get(a.s.eventId), outcome = ev?.outcome || a.outcome;
       if (ev) A.recorder.end(ev.id, a.now, { outcome });
+      A.capture?.end(a.s.eventId, a.now);
       // Phones that were alerted about this event learn how it ended.
       sendFamily({ level: 'clear', eventId: a.s.eventId, title: `The ${a.label} alert is over`, body: `${outcome}.` }, true);
       break;
@@ -254,6 +263,7 @@ function onEngine(a) {
     case 'sos': {
       const ev = A.recorder.begin({ kind: 'sos', label: 'Possible fall', level: 'sos', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: 'Every family phone alerted' });
+      A.capture?.start(ev.id, a.now, { title: `SOS: check on ${name}`, level: 'sos' }); A.capture?.end(ev.id, a.now);
       flash('sos', 'SOS', `A thud, then no movement from ${name}`);
       voice.chime('sos');
       sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: 'The guardian heard a thud, then saw no movement.', eventId: ev.id });
@@ -271,6 +281,7 @@ function onEngine(a) {
     case 'alarm': {
       const ev = A.recorder.begin({ kind: 'sound', label: a.text, level: 'escalate', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: 'Every family phone alerted' });
+      A.capture?.start(ev.id, a.now, { title: a.text, level: 'escalate' }); A.capture?.end(ev.id, a.now);
       flash('escalate', a.text, 'Every family phone alerted');
       voice.chime('escalate');
       sendFamily({ level: 'escalate', title: a.text, body: 'Heard by the guardian phone. Please check now.' });
@@ -735,6 +746,10 @@ function buildSettings() {
   el.innerHTML = `<div class="card"><div class="card-h"><h3>Self-test</h3></div><p class="muted sm">${isSim ? 'Checks each part once. The demo room answers for the camera, the microphone and the family phone.' : 'Checks the camera, floor, dangers, voice, microphone, family phones and power once.'}</p><div class="selftest" id="stSelf" hidden></div><button class="btn primary" id="stSelfRun">Run the self-test</button></div>
   <div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
   <div class="card"><div class="card-h"><h3>Live view</h3></div><div class="set-group"><label class="toggle"><span>Let family phones see the room live<small>Off unless you turn it on. A paired phone can ask to see ${isSim ? 'the demo room' : 'this view'} for 60 seconds, phone to phone. Everyone here sees who is viewing. No video ever goes to a server.</small></span><input type="checkbox" id="stLive" ${settings.liveView ? 'checked' : ''}></label></div></div>
+  <div class="card"><div class="card-h"><h3>Recordings</h3><span class="muted sm mono" id="stRecSize"></span></div>
+    <p class="muted sm">${isSim ? 'Snapshots of the demo room from 5 seconds before each alert until 5 seconds after it, kept in memory for this tour.' : 'Snapshots from 5 seconds before each alert until 5 seconds after it, to see how it happened. Kept on this phone for 7 days and never sent to a server. Off unless you choose. None while Stick figures only is on.'}</p>
+    <div class="seg" id="stRec">${[['off', 'Off'], ['snaps', 'Snapshots'], ['video', 'Snapshots and video']].map(([v, l]) => `<button data-v="${v}" class="${recMode() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${isSim ? '' : '<div class="row"><button class="btn danger" id="stRecDel">Delete all recordings</button></div>'}</div>
   ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler who can stand. The room has a balcony door, a stove and a water bucket, and its floor is already measured.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
       <label class="toggle"><span>Sound cues<small>Running water, thuds, crying, smoke alarms, doorbells, phone rings, cooking and breaking glass. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
@@ -743,7 +758,7 @@ function buildSettings() {
       <label class="field"><span>Camera</span><select id="stCam">${camOptions()}</select></label>
     </div></div>
     <div class="card"><div class="card-h"><h3>Room</h3></div><div class="row"><button class="btn" id="stZones">Edit the dangers</button><button class="btn" id="stFloor">Measure the floor</button><button class="btn" id="stFamily">Add a family phone</button><button class="btn" id="stChild">Set up again</button></div></div>
-    <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones, taught doors and your recorded voice stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
+    <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones, taught doors, your recorded voice and any recordings stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
   childSettings.mount(el.querySelector('#stCv'), isSim ? 'sim' : 'settings');
   const on = (id, ev, fn) => { const x = el.querySelector('#' + id); if (x) x[ev] = fn; };
   on('stSelfRun', 'onclick', e => {
@@ -757,6 +772,18 @@ function buildSettings() {
     if (!settings.liveView) for (const id of [...views.keys()]) stopView(id);
     A.host?.send(A.host.heartbeat());
   });
+  showRecSize();
+  el.querySelectorAll('#stRec [data-v]').forEach(b => {
+    b.onclick = () => {
+      settings[A.mode === 'sim' ? 'simRec' : 'recordings'] = b.dataset.v; save();
+      A.capture?.setMode(b.dataset.v);
+      el.querySelectorAll('#stRec [data-v]').forEach(x => x.classList.toggle('on', x === b));
+    };
+  });
+  on('stRecDel', 'onclick', async () => {
+    if (!confirm('Delete every recording on this phone? This cannot be undone.')) return;
+    await A.capture?.clearAll(); await clearRecordings(); showRecSize(); toast('Recordings deleted', '');
+  });
   on('stSound', 'onchange', e => { if (e.target.checked) startSound(); else stopSound(); });
   on('stPrivacy', 'onchange', e => { settings.privacy = e.target.checked; save(); });
   on('stModel', 'onchange', async e => { settings.model = e.target.value; save(); A.downgraded = true; try { await A.vision?.setModel(settings.model); toast('Pose model changed', ''); } catch {} });
@@ -766,8 +793,8 @@ function buildSettings() {
   on('stFamily', 'onclick', () => setup.open(4, { only: true }));
   on('stChild', 'onclick', () => setup.open(0));
   on('stReset', 'onclick', async () => {
-    if (!confirm('Erase all settings, hazard zones, the floor measurement, taught doors and your recorded voice from this browser?')) return;
-    store.del('nazar.settings'); store.del('nazar.doors'); await bank.clear();
+    if (!confirm('Erase all settings, hazard zones, the floor measurement, taught doors, recordings and your recorded voice from this browser?')) return;
+    store.del('nazar.settings'); store.del('nazar.doors'); await bank.clear(); await clearRecordings();
     location.hash = '#/'; location.reload();
   });
 }
@@ -779,6 +806,7 @@ function setTab(t) {
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   for (const p of ['live', 'events', 'insights', 'settings']) $('#pane-' + p).hidden = p !== t;
   if (t === 'events') renderEvents();
+  if (t === 'settings') showRecSize();
   if (t === 'insights') renderInsights();
   if (t === 'live') renderFamilyCard();
 }
@@ -823,12 +851,20 @@ let rp = null;
 function openReplay(id) {
   const ev = A.recorder.get(id);
   if (!ev || !ev.frames.length) { toast('Nothing to replay yet', ''); return; }
-  cancelAnimationFrame(rp?.raf);
+  cancelAnimationFrame(rp?.raf); releaseReplay();
   $('#replay').hidden = false;
   $('#rpTitle').textContent = evTitle(ev);
   const t0 = ev.frames[0].t, t1 = ev.frames[ev.frames.length - 1].t, dur = Math.max(500, t1 - t0);
-  rp = { ev, t0, dur, pos: 0, playing: true, last: 0, raf: 0 };
-  $('#rpMeta').textContent = `${new Date(ev.wall).toLocaleTimeString()}. ${ev.why ? ev.why + ' ' : ''}${ev.outcome ? ev.outcome + '. ' : ''}Stick figures only: Nazar never stores video. 0 s marks the alert.`;
+  rp = { ev, t0, dur, pos: 0, playing: true, last: 0, raf: 0, snaps: null, shown: -1 };
+  replayMedia(null);
+  $('#rpMeta').textContent = replayMeta(ev, null);
+  // The snapshots of this alert, if recordings were on: shown beside the stick figures, in step with them.
+  A.capture?.recording(id).then(rec => {
+    if (!rec || rp?.ev !== ev || $('#replay').hidden) return;
+    rp.snaps = { frames: rec.frames, urls: rec.frames.map(f => URL.createObjectURL(f.blob)), video: rec.video ? URL.createObjectURL(rec.video) : null };
+    replayMedia(rp.snaps);
+    $('#rpMeta').textContent = replayMeta(ev, rec);
+  });
   $('#rpPlay').textContent = 'Pause';
   const frameAt = tt => { const f = ev.frames; let lo = 0, hi = f.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (f[mid].t <= tt) lo = mid; else hi = mid - 1; } return f[lo]; };
   const step = ts => {
@@ -836,6 +872,7 @@ function openReplay(id) {
     if (rp.playing && rp.last) { rp.pos += ts - rp.last; if (rp.pos > rp.dur) rp.pos = 0; }
     rp.last = ts;
     D.drawReplay($('#rpCanvas'), ev, frameAt(t0 + rp.pos), childName());
+    if (rp.snaps) { const k = snapAt(rp.snaps.frames, t0 + rp.pos); if (k >= 0 && k !== rp.shown) { rp.shown = k; $('#rpSnap').src = rp.snaps.urls[k]; } }
     $('#rpSeek').value = String(Math.round(rp.pos / rp.dur * 1000));
     const rel = (t0 + rp.pos - ev.t) / 1000;
     $('#rpTime').textContent = `${rel >= 0 ? '+' : ''}${rel.toFixed(1)} s`;
@@ -845,7 +882,32 @@ function openReplay(id) {
 }
 $('#rpPlay').onclick = () => { if (!rp) return; rp.playing = !rp.playing; $('#rpPlay').textContent = rp.playing ? 'Pause' : 'Play'; };
 $('#rpSeek').oninput = e => { if (rp) { rp.pos = (+e.target.value / 1000) * rp.dur; } };
-$('#rpClose').onclick = () => { $('#replay').hidden = true; cancelAnimationFrame(rp?.raf); };
+$('#rpClose').onclick = () => { $('#replay').hidden = true; cancelAnimationFrame(rp?.raf); releaseReplay(); };
+$('#rpVid').onclick = () => {
+  const v = $('#rpVideo'), show = v.hidden;
+  v.hidden = !show; $('#rpSnap').hidden = show; $('#rpVid').textContent = show ? 'Snapshots' : 'Video';
+  if (show) v.play().catch(() => {}); else v.pause();
+};
+function replayMeta(ev, rec) {
+  const kept = rec ? (A.mode === 'sim' ? 'Snapshots of the demo room, kept for this tour only.' : 'Snapshots kept on this phone for 7 days, never sent to a server.')
+    : A.capture?.mode === 'off' ? 'Stick figures only: recordings are off.' : 'Stick figures only.';
+  return `${new Date(ev.wall).toLocaleTimeString()}. ${ev.why ? ev.why + ' ' : ''}${ev.outcome ? ev.outcome + '. ' : ''}${kept} 0 s marks the alert.`;
+}
+function replayMedia(s) {
+  $('#rpMedia').classList.toggle('two', !!s);
+  $('#rpSnap').hidden = !s; $('#rpVideo').hidden = true;
+  $('#rpVid').hidden = !s?.video; $('#rpVid').textContent = 'Video';
+  if (s?.video) $('#rpVideo').src = s.video;
+}
+function releaseReplay() {
+  const s = rp?.snaps;
+  if (!s) return;
+  rp.snaps = null;
+  const v = $('#rpVideo'); v.pause(); v.removeAttribute('src'); v.load();
+  $('#rpSnap').removeAttribute('src');
+  for (const u of s.urls) URL.revokeObjectURL(u);
+  if (s.video) URL.revokeObjectURL(s.video);
+}
 $('#replay').onclick = e => { if (e.target.id === 'replay') $('#rpClose').onclick(); };
 
 // ---------------------------------------------------------------- stage drawing and UI
@@ -872,6 +934,7 @@ function draw() {
   }
   else if (A.videoReady && !settings.privacy) ctx.drawImage(setup.frozen || A.video, vp.x, vp.y, vp.w, vp.h);
   else { ctx.fillStyle = '#0d1218'; ctx.fillRect(vp.x, vp.y, vp.w, vp.h); }
+  if (A.capture && (A.mode === 'sim' || (A.videoReady && !settings.privacy && !setup.isOpen))) A.capture.frame(clockNow(), canvas, vp.x * A.dpr, vp.y * A.dpr, vp.w * A.dpr, vp.h * A.dpr);
   const inSetup = A.mode === 'live' && setup.isOpen;
   // A taught door's state, or "cooking" on the stove while cooking is heard.
   const noteOf = A.mode === 'live' ? z => z.kind === 'stove' ? (A.engine.listening && A.engine.cooking(clockNow()) ? 'cooking' : null) : A.doors?.stateOf(z.id, performance.now())
@@ -1107,20 +1170,30 @@ async function restartPipeline() {
 // A family phone asks; the guardian calls it with a small copy of the picture, phone to phone, for 60 s (+60 s once).
 // Everyone in the room sees who is viewing for the whole view.
 const views = new Map();   // peer id -> { name, at, extended, stream, t }
-function viewStream() {
-  if (A.mode === 'sim') return canvas.captureStream?.(VIEW.fps) || null;
+// A small copy of the picture for live view or a video recording: the demo room's view, or a clone of the camera
+// track (the original keeps feeding the analysis). None while "Stick figures only" is on.
+function pictureStream(width, height, fps) {
+  if (A.mode === 'sim') return canvas.captureStream?.(fps) || null;
   const tr = A.videoReady && !settings.privacy ? A.stream?.getVideoTracks()[0] : null;
   if (!tr) return null;
   const c = tr.clone();
-  c.applyConstraints({ width: { ideal: VIEW.width }, height: { ideal: VIEW.height }, frameRate: { max: VIEW.fps } }).catch(() => {});
+  c.applyConstraints({ width: { ideal: width }, height: { ideal: height }, frameRate: { max: fps } }).catch(() => {});
   return new MediaStream([c]);
+}
+// ---------------------------------------------------------------- event recordings (FEATURES C8)
+const recMode = () => (A.mode === 'sim' ? settings.simRec : settings.recordings) || 'off';
+// "3 recordings, 1.2 MB" on the Settings card.
+function showRecSize() { A.capture?.list().then(l => { const x = $('#stRecSize'); if (x) x.textContent = storageLine(l); }); }
+function recFailed() {
+  A.capture?.setMode('off');
+  if (!A.recWarned) { A.recWarned = true; toast('Recordings are off', 'This browser is not keeping data, so recordings cannot be saved.'); }
 }
 function startView(c) {
   const id = c?.conn?.peer, host = A.host;
   if (!id || !host) return;
   if (views.has(id)) stopView(id);
   const d = viewDecision({ enabled: settings.liveView, viewers: views.size, hasVideo: A.mode === 'sim' || (A.videoReady && !settings.privacy) });
-  const stream = d.ok ? viewStream() : null;
+  const stream = d.ok ? pictureStream(VIEW.width, VIEW.height, VIEW.fps) : null;
   if (!stream) { host.toPeer(id, { type: 'view-denied', reason: d.ok ? 'novideo' : d.reason }); return; }
   const v = { name: c.name, at: Date.now(), extended: false, stream };
   views.set(id, v);
@@ -1152,6 +1225,7 @@ function showViewing() {
 function leaveMonitor() {
   A.running = false; cancelAnimationFrame(A.raf);
   for (const id of [...views.keys()]) stopView(id);
+  A.capture?.flush(); A.capture = null;
   setup.close();
   stopCamera();
   A.room3d?.dispose(); A.room3d = null;
