@@ -10,6 +10,10 @@ const MOON = '<path d="M20 14.6A8.2 8.2 0 0 1 9.4 4 8.2 8.2 0 1 0 20 14.6z"/>';
 const shapeOf = lvl => SHAPES[lvl === 'notice' ? 'notice' : ['voice', 'escalate', 'sos'].includes(lvl) ? 'voice' : 'watch'];
 const FLOOD = { voice: 'Ruko!', escalate: 'Nobody has answered', sos: 'SOS' };
 const DIM_MS = 30000, PRESS_MS = 600;
+// Text changes only when it differs: the flood is an alert region and the middle a live one, so rewriting the same
+// words (the facts row changes every second) would make a screen reader say them again.
+const setText = (el, v) => { if (el.textContent !== v) el.textContent = v; };
+const setHtml = (el, v) => { if (el._html !== v) { el._html = v; el.innerHTML = v; } };
 
 export class GuardView {
   // h: { onHere(), onCamera(), onHealth(), onProjector(), onPause(), onSetup(), onStop() }
@@ -64,9 +68,9 @@ export class GuardView {
     if (key === this.key) return;
     this.key = key;
     this.el.className = this.el.className.replace(/\blvl-\S+/g, '').trim() + ' lvl-' + lvl;
-    this.$('.gv-mid .gv-shape').innerHTML = asleep ? MOON : shapeOf(lvl);
-    this.$('.gv-word').textContent = asleep ? `Asleep, ${napMin} min` : st.title || 'Watching';
-    this.$('.gv-line').textContent = st.detail || '';
+    setHtml(this.$('.gv-mid .gv-shape'), asleep ? MOON : shapeOf(lvl));
+    setText(this.$('.gv-word'), asleep ? `Asleep, ${napMin} min` : st.title || 'Watching');
+    setText(this.$('.gv-line'), st.detail || '');
     this.$('.gv-facts').innerHTML = facts.map(f => `<li>${f.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])}</li>`).join('');
     this.flood(alert && FLOOD[lvl] && now - this.hereAt > 10000 ? { lvl, hazard, line: st.detail } : null);
   }
@@ -75,9 +79,9 @@ export class GuardView {
     this.el.classList.toggle('flooding', !!f);
     if (!f) { el.hidden = true; return; }
     el.hidden = false;
-    el.querySelector('.gv-shape').innerHTML = shapeOf(f.lvl);
-    this.$('.gv-fword').textContent = FLOOD[f.lvl];
-    this.$('.gv-hz').textContent = f.hazard || '';
-    this.$('.gv-fline').textContent = f.line || '';
+    setHtml(el.querySelector('.gv-shape'), shapeOf(f.lvl));
+    setText(this.$('.gv-fword'), FLOOD[f.lvl]);
+    setText(this.$('.gv-hz'), f.hazard || '');
+    setText(this.$('.gv-fline'), f.line || '');
   }
 }
