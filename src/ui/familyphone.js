@@ -129,7 +129,10 @@ export class FamilyPhone {
   message(m) {
     const f = this.f;
     if (!f || !m || typeof m !== 'object') return;
-    if (m.type === 'hb') { f.hb = m; this.setLive(m.live); this.guard(); return; }
+    if (m.type === 'hb') { f.hb = m; this.setLive(m.live); this.setRec(m.rec); this.guard(); return; }
+    if (m.type === 'rec-frame') { this.recFrame(m); return; }
+    if (m.type === 'rec-end') { this.recPlay(m); return; }
+    if (m.type === 'rec-none') { this.recNone(m); return; }
     if (m.type === 'view-start') { f.viewEnd = Date.now() + (m.secs || 60) * 1000; return; }
     if (m.type === 'view-denied') { this.closeView(false); this.seeMsg(VIEW_DENIED[m.reason] || VIEW_DENIED.direct); return; }
     if (m.type === 'frame') {
@@ -141,7 +144,7 @@ export class FamilyPhone {
     if (m.type === 'hello') {
       // Said on the first link of a visit, and again when the guardian switches between guarding and the simulation.
       if (!f.linked || m.mode !== f.mode) this.add({ level: 'info', title: m.mode === 'sim' ? 'Linked to the simulated home' : `Linked to ${m.child}’s guardian`, body: m.mode === 'sim' ? 'Alerts here come from the simulation.' : '', at: Date.now() });
-      f.linked = true; f.mode = m.mode; this.setLive(m.live);
+      f.linked = true; f.mode = m.mode; this.setLive(m.live); this.setRec(m.rec);
       return;
     }
     if (m.type === 'test') {
@@ -229,7 +232,10 @@ export class FamilyPhone {
   list() {
     const f = this.f;
     if (!f) return;
-    $('#famAlerts').innerHTML = f.alerts.map(a => `<li class="l-${esc(a.level)}"><span class="t">${new Date(a.at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><b>${esc(a.title)}</b>${a.body ? esc(a.body) : ''}</li>`).join('');
+    // One "View recording" per event, on its newest line.
+    const seen = new Set(), canRec = a => f.rec && a.eventId && alertUi(a.level) && !seen.has(a.eventId) && seen.add(a.eventId);
+    $('#famAlerts').innerHTML = f.alerts.map(a => `<li class="l-${esc(a.level)}"><span class="t">${new Date(a.at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><b>${esc(a.title)}</b>${a.body ? esc(a.body) : ''}${canRec(a) ? `<button class="btn sm rec-btn" data-rec="${esc(a.eventId)}">View recording</button>` : ''}</li>`).join('');
+    $('#famAlerts').querySelectorAll('[data-rec]').forEach(b => { b.onclick = () => this.viewRec(b.dataset.rec); });
   }
 
   // ---- live view (FEATURES C7): only when the guardian allows it; 60 s, "+60 s" once, phone to phone.
@@ -241,13 +247,61 @@ export class FamilyPhone {
     $('#faSee').hidden = !f.live || $('#faGo').hidden;
     if (!f.live) this.closeView(false);
   }
+  // ---- event recordings (FEATURES C8): the guardian sends an alert's snapshots; shown from memory, never saved.
+  setRec(on) {
+    const f = this.f;
+    if (!f || f.rec === !!on) return;
+    f.rec = !!on; this.list();
+  }
+  viewRec(eventId) {
+    const f = this.f;
+    if (!f) return;
+    this.closeView(true);
+    if (!this.fc?.send({ type: 'rec-req', eventId })) { this.seeMsg('This phone has lost its link to the guardian.'); return; }
+    f.recv = { eventId, frames: [], done: false };
+    const al = f.alerts.find(a => a.eventId === eventId && alertUi(a.level));
+    $('#fvCap').innerHTML = `${esc(al?.title || 'Recording')}<small>Snapshots from the guardian phone. Nothing is saved on this phone.</small>`;
+    $('#famViewer').hidden = false; $('#fvVideo').hidden = true; $('#fvMore').hidden = true;
+    $('#fvMsg').hidden = false; $('#fvMsg').textContent = 'Getting the recording'; $('#fvLeft').textContent = '';
+    f.viewWait = setTimeout(() => { if (this.f === f && f.recv?.eventId === eventId && !f.recv.done) $('#fvMsg').textContent = 'The guardian did not send it. It may be out of reach.'; }, 10000);
+  }
+  recFrame(m) {
+    const r = this.f?.recv;
+    if (!r || r.eventId !== m.eventId || r.done || !m.data) return;
+    r.frames[m.i] = { t: m.t, url: URL.createObjectURL(new Blob([m.data], { type: 'image/jpeg' })) };
+    $('#fvMsg').textContent = `Getting the recording, ${r.frames.filter(Boolean).length} of ${m.n}`;
+  }
+  recPlay(m) {
+    const f = this.f, r = f?.recv;
+    if (!r || r.eventId !== m.eventId) return;
+    r.done = true; clearTimeout(f.viewWait);
+    const fr = r.frames.filter(Boolean);
+    if (!fr.length) { this.recNone(m); return; }
+    const img = $('#fvImg');
+    img.hidden = false; $('#fvMsg').hidden = true;
+    let k = 0;
+    const show = () => {
+      const x = fr[k]; img.src = x.url;
+      $('#fvLeft').textContent = `${x.t >= 0 ? '+' : '-'}${Math.abs(x.t / 1000).toFixed(1)} s`;
+      k = (k + 1) % fr.length;
+    };
+    show(); f.recT = setInterval(show, 500);
+  }
+  recNone(m) {
+    const f = this.f, r = f?.recv;
+    if (!r || r.eventId !== m.eventId) return;
+    r.done = true; clearTimeout(f.viewWait);
+    $('#fvMsg').hidden = false; $('#fvMsg').textContent = 'No recording of this alert. Recordings may be off on the guardian, or it is still being saved.';
+  }
   seeMsg(text) { const el = $('#famSeeMsg'); el.textContent = text; el.hidden = !text; }
   see() {
     const f = this.f;
     if (!f?.live) return;
+    if (f.recv) this.closeView(false);
     this.seeMsg('');
     if (!this.fc?.send({ type: 'view-req' })) { this.seeMsg('This phone has lost its link to the guardian.'); return; }
     $('#famViewer').hidden = false; $('#fvMsg').hidden = false; $('#fvMsg').textContent = 'Connecting to the room';
+    $('#fvCap').innerHTML = 'Live from the guardian phone<small>Everyone in the room can see that you are viewing.</small>';
     $('#fvMore').hidden = false; $('#fvLeft').textContent = '';
     f.viewEnd = null;
     clearTimeout(f.viewWait); clearInterval(f.viewT);
@@ -269,9 +323,14 @@ export class FamilyPhone {
   onViewEnd(reason) { this.closeView(false); if (reason) this.seeMsg(VIEW_DENIED[reason] || ''); }
   closeView(tell) {
     const f = this.f;
-    if (tell) this.fc?.endView();
-    if (f) { f.viewing = false; clearTimeout(f.viewWait); clearInterval(f.viewT); }
-    const v = $('#fvVideo'); v.srcObject = null;
+    if (tell && !f?.recv) this.fc?.endView();
+    if (f) {
+      f.viewing = false; clearTimeout(f.viewWait); clearInterval(f.viewT); clearInterval(f.recT);
+      for (const x of f.recv?.frames || []) if (x) URL.revokeObjectURL(x.url);
+      f.recv = null;
+    }
+    const v = $('#fvVideo'); v.srcObject = null; v.hidden = false;
+    const img = $('#fvImg'); img.hidden = true; img.removeAttribute('src');
     $('#famViewer').hidden = true;
   }
 

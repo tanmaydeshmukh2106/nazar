@@ -493,8 +493,11 @@ a { color: var(--text); text-underline-offset: 3px; }
 .fam-alert.l-info { --fc: var(--ink-2); }
 .fam-alert.l-ack { --fc: var(--calm); }
 .fam-viewer { position: fixed; inset: 0; z-index: 30; background: #000; display: grid; grid-template-rows: 1fr auto; }
-.fam-viewer video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.fam-viewer video, .fam-viewer img { grid-row: 1; grid-column: 1; width: 100%; height: 100%; min-height: 0; object-fit: contain; background: #000; }
+.feed li .rec-btn { display: block; margin-top: var(--s2); }
 .fv-left { position: absolute; top: var(--s3); right: var(--s3); font-size: 18px; color: var(--text); background: var(--ink-1); padding: 4px 10px; border-radius: var(--r-ctl); }
+.fv-cap { position: absolute; top: var(--s3); left: var(--s3); right: 100px; margin: 0; color: var(--text); font-weight: 600; font-size: 15px; line-height: 1.35; }
+.fv-cap small { display: block; color: var(--text-2); font-weight: 400; font-size: 13px; }
 .fv-msg { position: absolute; left: 0; right: 0; top: 40%; margin: 0; padding: 0 var(--s4); text-align: center; color: var(--text-2); }
 .fv-bar { display: flex; gap: var(--s2); justify-content: center; padding: var(--s3) var(--s3) calc(var(--s3) + env(safe-area-inset-bottom)); background: var(--ink-0); }
 .fv-bar .btn { min-height: 48px; min-width: 120px; }

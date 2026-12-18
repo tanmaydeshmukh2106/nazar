@@ -284,7 +284,7 @@ function onEngine(a) {
       A.capture?.start(ev.id, a.now, { title: a.text, level: 'escalate' }); A.capture?.end(ev.id, a.now);
       flash('escalate', a.text, 'Every family phone alerted');
       voice.chime('escalate');
-      sendFamily({ level: 'escalate', title: a.text, body: 'Heard by the guardian phone. Please check now.' });
+      sendFamily({ level: 'escalate', title: a.text, body: 'Heard by the guardian phone. Please check now.', eventId: ev.id });
       break;
     }
   }
@@ -347,7 +347,7 @@ function heartbeat() {
   const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
   return {
     health: A.mode === 'sim' ? (A.paused ? 'paused' : 'sim') : !A.videoReady ? 'nocamera' : setup.isOpen ? 'setup' : A.camHealth?.health.word || 'ok',
-    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView,
+    fps: A.governor?.fps ?? null, tier: A.governor?.tier ?? null, live: !!settings.liveView, rec: recMode() !== 'off',
     battery: typeof b?.level === 'number' ? Math.round(b.level * 100) / 100 : null, charging: typeof b?.charging === 'boolean' ? b.charging : null,
   };
 }
@@ -359,13 +359,14 @@ function ensureHost() {
   const my = A.session, host = new FamilyHost();
   A.host = host;
   const starting = host.start({
-    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode, live: !!settings.liveView }); },
+    onJoin: c => { toast('Family phone joined', c.name, 'ack'); feed('ack', `${c.name}’s phone joined`); host.send({ type: 'hello', child: childName(), mode: A.mode, live: !!settings.liveView, rec: recMode() !== 'off' }); },
     onLeave: c => feed('info', `${c.name}’s phone left`),
     onMessage: (m, c) => {
       if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow());
       else if (m.type === 'view-req') startView(c);
       else if (m.type === 'view-more') moreView(c);
       else if (m.type === 'view-end') stopView(c?.conn?.peer);
+      else if (m.type === 'rec-req') sendRecording(c, m.eventId);
     },
     onChange: () => renderPhones(),
     onWait: n => { if (n === 1) toast('Getting the pairing code back', 'The last link is still closing. This can take a minute.'); },
@@ -777,6 +778,7 @@ function buildSettings() {
     b.onclick = () => {
       settings[A.mode === 'sim' ? 'simRec' : 'recordings'] = b.dataset.v; save();
       A.capture?.setMode(b.dataset.v);
+      A.host?.send(A.host.heartbeat());
       el.querySelectorAll('#stRec [data-v]').forEach(x => x.classList.toggle('on', x === b));
     };
   });
@@ -1182,6 +1184,20 @@ function pictureStream(width, height, fps) {
 }
 // ---------------------------------------------------------------- event recordings (FEATURES C8)
 const recMode = () => (A.mode === 'sim' ? settings.simRec : settings.recordings) || 'off';
+// A family phone asked to see an alert's snapshots: send them over the direct link only (never the relay), one
+// message per picture; the phone shows them from memory and keeps nothing.
+async function sendRecording(c, eventId) {
+  const id = c?.conn?.peer, host = A.host;
+  if (!id || !host) return;
+  const rec = await A.capture?.recording(eventId);
+  if (!rec?.frames?.length) { host.toPeer(id, { type: 'rec-none', eventId }); return; }
+  const n = rec.frames.length;
+  for (let i = 0; i < n; i++) {
+    const f = rec.frames[i];
+    host.toPeer(id, { type: 'rec-frame', eventId, i, n, t: f.t - rec.t0, data: await f.blob.arrayBuffer() });
+  }
+  host.toPeer(id, { type: 'rec-end', eventId, n });
+}
 // "3 recordings, 1.2 MB" on the Settings card.
 function showRecSize() { A.capture?.list().then(l => { const x = $('#stRecSize'); if (x) x.textContent = storageLine(l); }); }
 function recFailed() {
