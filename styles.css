@@ -613,6 +613,7 @@ a { color: var(--text); text-underline-offset: 3px; }
 .gv { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-rows: auto 1fr auto; background: var(--ink-0); color: var(--text); user-select: none; -webkit-user-select: none; }
 .gv-top { display: flex; align-items: center; justify-content: space-between; padding: var(--s3) var(--s4); }
 .gv-label { font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .1em; color: var(--text-3); }
+.gv.viewing .gv-label { font: 600 16px var(--font); text-transform: none; letter-spacing: 0; color: var(--text); }
 .gv-menu-btn svg { width: 22px; height: 22px; fill: currentColor; }
 .gv-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 0 var(--s5); gap: var(--s3); }
 .gv-shape { width: 40px; height: 40px; fill: currentColor; color: var(--text-3); }
@@ -627,7 +628,10 @@ a { color: var(--text); text-underline-offset: 3px; }
 .gv.lvl-escalate .gv-mid .gv-shape, .gv.lvl-escalate .gv-word, .gv.lvl-sos .gv-mid .gv-shape, .gv.lvl-sos .gv-word { color: var(--escalate); }
 .gv-flood { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--s3); padding: var(--s5); color: var(--ink-0); background: rgba(240, 136, 62, .85); }
 .gv.lvl-escalate .gv-flood, .gv.lvl-sos .gv-flood { background: rgba(248, 81, 73, .85); }
-.gv.flooding .gv-mid, .gv.flooding .gv-facts, .gv.flooding .gv-label { visibility: hidden; }
+.gv.flooding .gv-mid, .gv.flooding .gv-facts, .gv.flooding:not(.viewing) .gv-label { visibility: hidden; }
+/* Who is viewing stays on top of the flood, in the flood's dark ink. */
+.gv.viewing .gv-top { position: relative; z-index: 1; }
+.gv.flooding.viewing .gv-label, .gv.flooding .gv-menu-btn { color: var(--ink-0); }
 .gv-flood .gv-shape { width: 64px; height: 64px; color: var(--ink-0); }
 .gv.lvl-sos .gv-flood .gv-shape { animation: gv-pulse 1.2s ease-in-out infinite; }
 @keyframes gv-pulse { 50% { opacity: .35; } }

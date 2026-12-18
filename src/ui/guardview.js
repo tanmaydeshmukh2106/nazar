@@ -41,6 +41,13 @@ export class GuardView {
   // A real room can pause guarding for 10 minutes (bath time, a parent playing on the floor); the demo room has its own.
   pauseItem(shown, paused) { const b = this.$('[data-a="pause"]'); b.hidden = !shown; b.textContent = paused ? 'Resume guarding' : 'Pause for 10 minutes'; }
   wake() { this.lastAlertAt = Date.now(); this.el.classList.remove('dim'); }
+  // While a family phone sees the room live, the top line says who, and the screen does not dim.
+  viewing(text) {
+    const l = this.$('.gv-label');
+    if (l.textContent !== (text || 'Guarding')) l.textContent = text || 'Guarding';
+    this.el.classList.toggle('viewing', !!text);
+    if (text) this.wake();
+  }
 
   // st: { level, title, detail }; facts: short strings; hazard: the hazard's name during an alert; napMin: minutes
   // asleep in nap mode (DESIGN 4.5: the word becomes "Asleep", a moon replaces the shape, the screen dims to 15 %).
