@@ -560,10 +560,9 @@ a { color: var(--text); text-underline-offset: 3px; }
 /* ---------------------------------------------------------------- touch, motion, small screens */
 @media (pointer: coarse) {
   .btn { min-height: var(--tap); }
-  .btn.sm { min-height: 44px; }
+  .btn.sm, .ghost.sm, .seg button, .tabs button { min-height: var(--tap); }
   .btn.big { min-height: 52px; }
   .icon-btn { width: var(--tap); height: var(--tap); }
-  .tabs button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
