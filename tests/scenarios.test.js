@@ -17,6 +17,7 @@ export function runScenario(sc, fps = 15) {
   const engine = new Engine(e => {
     log.events.push({ type: e.type, kind: e.zone?.kind, at: e.now, dFloor: e.s?.dFloor });
     if (e.type === 'voice' || e.type === 'voice-skipped') sim.notify('voice', e.zone.kind);
+    if (e.type === 'gone-out') sim.notify('gone-out', e.zone.kind);
   });
   const tracker = new Tracker();
   tracker.place = (t, p, fp) => engine.place(t, p, fp);
@@ -65,6 +66,13 @@ test('without the doorbell, the same walk to the stove stays silent', () => {
   const log = runScenario(quiet);
   assert.ok(!log.events.some(e => e.type === 'voice'), `events: ${list(log)}`);
   assert.ok(!log.statuses.has('Watching more closely'));
+});
+
+test('main door: notice, voice, out of view, then every phone 10 s after the last sighting', () => {
+  const log = runScenario(scenarioById('main-door'));
+  const at = t => log.events.find(e => e.type === t && e.kind === 'exit')?.at;
+  assert.ok(at('start') < at('voice') && at('voice') < at('end') && at('end') < at('gone-out'), `events: ${list(log)}`);
+  assert.ok(log.statuses.has('Aaru may have gone out'));
 });
 
 test('judge reads a run against the expectations', () => {

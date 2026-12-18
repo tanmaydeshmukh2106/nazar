@@ -9,6 +9,8 @@ export const ROOM = {
   stove: { id: 'sim-stove', kind: 'stove', X: [1.5, 2.6], Y: [0, 0.95], Z: [3.1, 4.1] },
   water: { id: 'sim-water', kind: 'water', label: 'Water bucket', X: [-1.45, -1.05], Y: [0, 0.4], Z: [2.2, 2.6] },
   window: { id: 'sim-window', kind: 'window', X: [0.4, 1.4], Y: [0.9, 2.0], Z: [6.2, 6.3] },
+  // The doorway in the right-hand wall; `line` is where it meets the floor (X, Z), as setup marks a wall item.
+  exit: { id: 'sim-exit', kind: 'exit', label: 'Main door', X: [2.95, 3.05], Y: [0, 2.1], Z: [1.7, 2.9], line: [[2.98, 1.7], [2.98, 2.9]] },
 };
 // Furniture that is not a hazard by itself.
 const CHAIR_WINDOW = { kind: 'chair', X: [0.65, 1.15], Z: [5.6, 6.05], seat: 0.45 };
@@ -128,6 +130,21 @@ export const SCENARIOS = [
       { id: 'done', dur: 1.5, cap: 'No alert at any point.' },
     ],
     expect: [{ none: ['start', 'voice', 'climb', 'sos'], text: 'No alert at any point' }] },
+  { id: 'main-door', title: 'Out of the open main door', line: 'The voice first; then, out of sight at the door for 10 s, every phone rings.',
+    stage: 'walker', zones: ['balcony', 'stove', 'water', 'exit'], doors: { 'sim-balcony': 'closed', 'sim-exit': 'open' },
+    phases: [
+      { id: 'alone', dur: 2.0, cap: '{name} is alone. The main door was left open.', child: [{ show: [0.0, 1.7], pose: 'stand', face: [1, 0.2] }, { wait: 99 }] },
+      { id: 'approach', until: 'voice:exit', max: 12, exp: 4, cap: '{name} walks toward the open main door. Nazar alerts Mum’s phone, then speaks.',
+        child: [{ pose: 'walk', to: [2.6, 2.35], speed: 0.6 }, { wait: 99 }] },
+      { id: 'out', dur: 3.0, cap: 'This time {name} keeps going, out through the door.',
+        child: [{ to: [4.1, 2.3], speed: 0.7 }, { hide: true }] },
+      { id: 'gone', until: 'gone-out:exit', max: 14, exp: 9, cap: 'Out of sight at the open main door. If {name} is not seen again within 10 s, every phone rings.' },
+      { id: 'done', dur: 2.5, cap: '“{name} may have gone out of the main door” went to every family phone.' },
+    ],
+    expect: [
+      { has: 'voice', kind: 'exit', text: 'Spoke before {name} reached the main door' },
+      { has: 'gone-out', kind: 'exit', text: 'Rang every phone after 10 s out of sight at the open door' },
+    ] },
   { id: 'fall', title: 'A fall from a chair', line: 'A thud, then no movement: SOS to every phone.',
     stage: 'walker', zones: ['balcony', 'stove', 'water'], doors: { 'sim-balcony': 'open' }, props: [CHAIR_MIDDLE],
     phases: [

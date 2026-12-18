@@ -161,8 +161,9 @@ export class Sim {
       const z = { id: b.id, kind: b.kind, x0: Math.max(0, x0), y0: Math.max(0, y0), x1: Math.min(1, x1), y1: Math.min(1, y1) };
       if (b.label) z.label = b.label;
       // A hazard on a wall (a window) meets the floor at the foot of the wall below it, as setup marks it.
-      if (b.Y[0] > 0) {
-        const p = this.proj(b.X[0], 0, b.Z[0]), q = this.proj(b.X[1], 0, b.Z[0]);
+      if (b.Y[0] > 0 || b.line) {
+        const [[ax, az], [bx, bz]] = b.line || [[b.X[0], b.Z[0]], [b.X[1], b.Z[0]]];
+        const p = this.proj(ax, 0, az), q = this.proj(bx, 0, bz);
         if (p && q) z.floorLine = { x0: p.u, y0: p.v, x1: q.u, y1: q.v };
       }
       return z;

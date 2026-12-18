@@ -278,6 +278,30 @@ function onEngine(a) {
       else feed('info', a.text);
       break;
     }
+    // Last seen at the open main door, then 10 s out of view: every phone at once (FEATURES B13).
+    case 'gone-out': {
+      A.sim?.notify('gone-out', a.zone.kind);
+      const ev = A.recorder.begin({ kind: 'gone', zoneId: a.zone.id, label: a.label, level: 'escalate', aspect: A.aspect }, a.now, A.zones);
+      A.recorder.end(ev.id, a.now, { outcome: 'Every family phone alerted' });
+      A.goneEv = ev.id;
+      A.capture?.start(ev.id, a.now, { title: `${name} may have gone out`, level: 'escalate' }); A.capture?.end(ev.id, a.now);
+      flash('escalate', `${name} may have gone out`, `Last seen at ${theName(a.label)}, open. Every family phone alerted.`);
+      voice.chime('escalate');
+      sendFamily({ level: 'escalate', title: `${name} may have gone out of ${theName(a.label)}`, body: `Last seen at ${theName(a.label)}, which is open, then out of view for 10 s. Please check now.`, eventId: ev.id });
+      break;
+    }
+    case 'back-in-view': {
+      feed('ack', `${name} is back in view after ${a.afterS} s`);
+      sendFamily({ level: 'clear', eventId: A.goneEv, title: `${name} is back in view`, body: `Seen again in the room after ${a.afterS} s.` }, true);
+      A.goneEv = null;
+      break;
+    }
+    case 'exit-open': {
+      const title = `${theName(a.label).replace(/^t/, 'T')} is open`, line = `Open for 2 minutes, with ${name} in the room and no adult in view.`;
+      feed('info', title); toast(title, line, 'notice');
+      sendFamily({ level: 'info', title, body: line });
+      break;
+    }
     case 'alarm': {
       const ev = A.recorder.begin({ kind: 'sound', label: a.text, level: 'escalate', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: 'Every family phone alerted' });
@@ -819,6 +843,7 @@ function setTab(t) {
 function evTitle(e) {
   if (e.kind === 'zone') return `${e.label}: ${e.level === 'escalate' ? 'escalated' : e.level === 'voice' ? (e.skipped ? 'phones alerted' : 'voice played') : 'notice'}`;
   if (e.kind === 'sos') return 'SOS: possible fall';
+  if (e.kind === 'gone') return `May have gone out: ${e.label}`;
   return e.label;
 }
 function renderEvents() {
@@ -1102,7 +1127,8 @@ function renderLive() {
   else if (top) {
     const s = top.s;
     const fac = (k, v, t) => `<div class="fac" title="${t}"><span>${k}<b>${v.toFixed(2)}</b></span><div class="bar"><i style="width:${Math.round(Math.min(1, v) * 100)}%"></i></div></div>`;
-    let facts = 'No child in view, so every hazard is quiet.';
+    // Out of view can itself be the alarm (the main door): then the card says so.
+    let facts = !c && snap?.status.level === 'escalate' ? snap.status.detail : 'No child in view, so every hazard is quiet.';
     if (c) {
       // The same explanation the alerts carry, then what the severity was weighted by.
       facts = sentence(s.why, name);

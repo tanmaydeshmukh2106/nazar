@@ -85,6 +85,7 @@ class Room3D {
     this.walls(hasWindow);
     this.outside();
     this.balconyDoor();
+    if (zones.has('exit')) this.mainDoor();
     if (hasWindow) this.windowFrame();
     this.kitchen();
     this.bucket();
@@ -230,6 +231,23 @@ class Room3D {
     this.scene.add(g);
     this.door = g;
     this.doorState = null;
+  }
+
+  mainDoor() {
+    // A wooden door in the right-hand doorway, hinged at its near edge (Z 1.7). Closed: across the opening.
+    // Open: swung 110 degrees into the room, clear of the way through.
+    const wood = this.mat('#6b4a33', { roughness: 0.6 }), brass = this.mat('#b08d57', { roughness: 0.3, metalness: 0.8 });
+    const g = new T.Group(), leaf = new T.Mesh(this.geo(new T.BoxGeometry(0.05, 2.06, 1.18)), wood);
+    leaf.position.set(0, 1.03, -0.59); leaf.castShadow = true; leaf.receiveShadow = true; g.add(leaf);
+    for (const [y, h] of [[0.55, 0.5], [1.45, 0.7]]) {
+      const panel = new T.Mesh(this.geo(new T.BoxGeometry(0.012, h, 0.86)), this.mat('#5d3f2b', { roughness: 0.65 }));
+      panel.position.set(-0.031, y, -0.59); g.add(panel);
+    }
+    const handle = new T.Mesh(this.geo(new T.BoxGeometry(0.06, 0.03, 0.14)), brass); handle.position.set(-0.05, 1.0, -1.04); g.add(handle);
+    g.position.copy(V(2.99, 0, 1.71));
+    this.scene.add(g);
+    this.exitDoor = g;
+    this.exitState = null;
   }
 
   windowFrame() {
@@ -419,6 +437,10 @@ class Room3D {
       this.doorState = st;
       // Closed: across the opening. Open: slid right, in front of the wall.
       this.door.position.copy(st === 'closed' ? V(-1.75, 0, 6.34) : V(-0.66, 0, 6.24));
+    }
+    if (this.exitDoor) {
+      const ex = this.sim.door('sim-exit');
+      if (ex !== this.exitState) { this.exitState = ex; this.exitDoor.rotation.y = ex === 'closed' ? 0 : 1.92; }
     }
     const seen = new Set();
     for (const p of this.sim.bodies()) {

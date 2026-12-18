@@ -4,6 +4,7 @@ import { CFG, HAZARDS, DISTRACTION_CAUSE } from './config.js';
 import { Posture, stageFor, heightForAge, placeLifted } from './posture.js';
 import { Supervision } from './supervision.js';
 import { whyOf, sentence, theName } from './explain.js';
+import { ExitWatch } from './exitwatch.js';
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -52,6 +53,7 @@ export class Engine {
     this.stats = { childMs: 0, aloneMs: 0, aloneRun: 0, longestAlone: 0, voicePrompts: 0, voiceSupervised: 0, voiceSkipped: 0, notices: 0, last: null };
     this.ack = null;
     this.climbEv = null;
+    this.exits = new ExitWatch();
     this.posture?.reset();
     this.sup?.reset();
   }
@@ -139,6 +141,7 @@ export class Engine {
       if (!top || RANK[s.state] > RANK[top.s.state] || (RANK[s.state] === RANK[top.s.state] && s.R > top.s.R)) top = { z, s };
     }
     this._sos(now, child);
+    this._exit(now, child, adults, posture, nearD);
     this._climb(now, child, posture, nearD);
     this._accumulate(now, child, nearD);
     const status = this._status(now, child, adults, top, nearD, shadow, waterLive, vis.length, posture);
@@ -220,7 +223,9 @@ export class Engine {
     }
     if (prev !== 'watch' && next === 'watch') s.pendingEnd = now;
     if (next === 'watch' && s.pendingEnd != null && now - s.pendingEnd >= (L.endHoldMs ?? 0)) {
-      const outcome = s.voiced ? 'Stopped after the voice' : s.supervised ? 'An adult stepped in' : s.acked ? `${s.acked} went to help` : child ? 'Moved away' : 'Left the view';
+      // Out of view, Nazar cannot say the child stopped: it says what it saw.
+      const outcome = !child && z.kind === 'exit' ? 'Out of view at the door' : s.voiced ? (child ? 'Stopped after the voice' : 'Left the view after the voice')
+        : s.supervised ? 'An adult stepped in' : s.acked ? `${s.acked} went to help` : child ? 'Moved away' : 'Left the view';
       s.pendingEnd = null; s.activeSince = null;
       this.emit({ type: 'end', zone: z, s, label, now, outcome });
     }
@@ -230,6 +235,17 @@ export class Engine {
       this.emit({ type: 'turned-back', zone: z, s, label, now, after: (now - s.voiceAt) / 1000 });
     }
     s.state = next;
+  }
+
+  // The main door (FEATURES B13): out of view after an open main door is itself the alarm.
+  _exit(now, child, adults, posture, nearD) {
+    const exits = this.zones.filter(z => z.kind === 'exit').map(z => {
+      const st = this.states.get(z.id);
+      return { id: z.id, z, label: labelOf(z), open: st !== 'closed', known: st === 'open', d: child ? this.zs.get(z.id)?.dFloor ?? Infinity : Infinity };
+    });
+    if (!exits.length && !this.exits.gone) return;
+    const ins = { childSeen: !!child, exits, adultInReach: nearD <= CFG.reach.adultReachM || posture === 'carried', adultsInView: adults.length > 0 };
+    for (const e of this.exits.step(now, ins)) this.emit({ ...e, zone: e.exit.z, label: e.exit.label, now });
   }
 
   _sos(now, child) {
@@ -320,6 +336,8 @@ export class Engine {
   _status(now, child, adults, top, nearD, shadow, waterLive, people, posture) {
     const name = this.profile.name || 'Your child';
     if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `A thud, then no movement from ${name}. Every family phone alerted.` };
+    const gone = this.exits.goneS(now);
+    if (gone != null) return { level: 'escalate', title: `${name} may have gone out`, detail: `Last seen at the open ${theName(this.exits.gone.exit.label).replace(/^the /, '')} ${gone} s ago. Every family phone alerted.`, zoneId: this.exits.gone.exit.id };
     const esc = this.zones.find(z => { const s = this.zs.get(z.id); return s && s.escalated && s.state !== 'watch'; });
     if (esc) return { level: 'escalate', title: `No answer: ${labelOf(esc)}`, detail: `Nobody answered for ${Math.round((this.zs.get(esc.id).escMs ?? CFG.ladder.escalateMs) / 1000)} s. Every family phone is ringing.`, zoneId: esc.id };
     if (top && top.s.state === 'voice') return {
