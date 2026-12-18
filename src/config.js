@@ -50,7 +50,7 @@ export const CFG = {
   // Compute follows risk: 2 fps empty room, 5 fps with people, 30 fps near a hazard.
   governor: { idle: 2, present: 5, hazard: 30, idleAfterMs: 3000, nearM: 1.2, nearEtaS: 3 },
   sound: { waterBoost: 0.3, waterHoldMs: 4000, gapMs: 1500 },
-  sos: { watchMs: 8000, stillMs: 3000, stillM: 0.15 },
+  sos: { watchMs: 8000, stillMs: 3000, stillM: 0.15, settleMs: 1000 },
   replay: { preMs: 5000, postMs: 2500, maxMs: 20000 },
   track: { matchDist: 0.22, lostMs: 1500, smooth: 0.45, velWindowMs: 800, sizeWeight: 0.15 },
 };

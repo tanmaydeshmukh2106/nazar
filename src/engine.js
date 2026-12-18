@@ -237,8 +237,10 @@ export class Engine {
     if (!so.armed) return;
     const since = now - so.thudAt;
     if (since > CFG.sos.watchMs) { so.armed = false; return; }
-    if (since < CFG.sos.stillMs) return;
-    const recent = this.childLog.filter(p => p.t >= so.thudAt);
+    // The first second after the thud is the fall itself settling. After that, any 3 s without movement within the
+    // watch window raise the SOS.
+    if (since < CFG.sos.settleMs + CFG.sos.stillMs) return;
+    const recent = this.childLog.filter(p => p.t >= Math.max(so.thudAt + CFG.sos.settleMs, now - CFG.sos.stillMs));
     let still = true;
     if (recent.length >= 3) {
       let m = 0;
