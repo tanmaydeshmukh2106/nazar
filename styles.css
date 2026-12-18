@@ -639,4 +639,4 @@ a { color: var(--text); text-underline-offset: 3px; }
 .gv-sheet { position: absolute; left: 0; right: 0; bottom: 0; display: grid; background: var(--ink-1); border-top: 1px solid var(--line-2); padding: var(--s2) 0 var(--s3); }
 .gv-sheet button { min-height: 56px; background: none; border: 0; color: var(--text); font: 500 16px var(--font); text-align: left; padding: 0 var(--s5); }
 .gv-sheet button:hover { background: var(--ink-2); }
-@media (prefers-reduced-motion: reduce) { .gv.lvl-sos .gv-flood .gv-shape { animation: none; } .gv-top, .gv-mid, .gv-facts { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .gv.lvl-sos .gv-flood .gv-shape { animation: none; outline: 5px solid var(--ink-0); outline-offset: 8px; border-radius: 50%; } .gv-top, .gv-mid, .gv-facts { transition: none; } }
