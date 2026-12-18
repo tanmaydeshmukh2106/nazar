@@ -1193,6 +1193,8 @@ function guardScreen(st, snap) {
   for (const z of A.zones) { const note = zoneNote(z); if (note) facts.push(`${labelOf(z)} ${note}`); }
   const nap = A.engine?.nap, napMin = nap?.on && nap.phase === 'asleep' ? nap.minutes(clockNow()) : null;
   const line = napMin != null ? { ...st, detail: `Nap mode. The voice is off so it does not wake ${childName()}.` } : st;
+  // Live view: everyone in the room sees who is looking, on the screen they see (FEATURES C7).
+  guardView.viewing(viewerLine([...views.values()].map(v => v.name)));
   guardView.update(line, facts, snap?.top ? labelOf(snap.top.z) : '', napMin);
 }
 
