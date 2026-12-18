@@ -467,6 +467,9 @@ function startSim(id = '') {
   A.engine.setProfile({ name: 'Aaru', stage: sc.stage || 'crawler', ageMonths: null });
   buildSettings(); renderFamilyCard(); resize();
   $('#capText').textContent = 'Press start to begin.';
+  // A phone paired with the demo room stays linked when the tour restarts.
+  if (A.relink && settings.pair?.code) ensureHost().catch(() => {});
+  A.relink = false;
   const go = () => { $('#gate').hidden = true; A.sim.start(simHooks); run(); };
   if (voice.unlocked) go();
   else {
@@ -1249,6 +1252,7 @@ function leaveMonitor() {
   A.sensors?.stop();
   A.doors?.stop();
   A.sound?.stop();
+  A.relink = !!A.host;
   A.host?.stop(); A.host = null;
   try { A.wake?.release(); } catch {}
   A.wake = null;
