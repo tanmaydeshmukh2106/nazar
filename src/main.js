@@ -252,6 +252,7 @@ function onEngine(a) {
       A.recorder.end(ev.id, a.now, { outcome: `Heard: ${a.label}` });
       toast(a.text, '', 'info');
       if (a.group === 'cry') sendFamily({ level: 'info', title: `${name} may be crying`, body: 'Heard by the guardian phone.' });
+      else if (a.notice) sendFamily({ level: 'notice', title: a.text, body: `${name} is in the room. Heard by the guardian phone.`, eventId: ev.id });
       else feed('info', a.text);
       break;
     }
@@ -545,7 +546,7 @@ async function startSound() {
   try {
     await A.sound.start((group, label) => { if (A.engine && A.mode === 'live') A.engine.soundCue(group, label, clockNow()); });
     settings.sound = true; save();
-    toast('Sound cues on', 'Listening for water, thuds, crying and smoke alarms.');
+    toast('Sound cues on', 'Listening for water, thuds, crying, smoke alarms, doorbells and phones.');
   } catch (e) { settings.sound = false; save(); toast('Sound cues unavailable', String(e.message || e)); }
   const el = $('#stSound'); if (el) el.checked = !!A.sound?.on;
 }
@@ -680,7 +681,7 @@ function buildSettings() {
   <div class="card"><div class="card-h"><h3>${isSim ? 'Voice' : 'Child and voice'}</h3></div><div class="set-group" id="stCv"></div></div>
   ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler who can stand. The room has a balcony door, a stove and a water bucket, and its floor is already measured.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
-      <label class="toggle"><span>Sound cues<small>Running water, thuds, crying and smoke alarms. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
+      <label class="toggle"><span>Sound cues<small>Running water, thuds, crying, smoke alarms, doorbells, phone rings, cooking and breaking glass. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
       <label class="toggle"><span>Stick figures only<small>Hide the camera image on this screen too.</small></span><input type="checkbox" id="stPrivacy" ${settings.privacy ? 'checked' : ''}></label>
       <label class="field"><span>Pose model</span><select id="stModel"><option value="full" ${settings.model === 'full' ? 'selected' : ''}>High accuracy</option><option value="lite" ${settings.model === 'lite' ? 'selected' : ''}>Fast</option></select></label>
       <label class="field"><span>Camera</span><select id="stCam">${camOptions()}</select></label>

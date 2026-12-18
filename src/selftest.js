@@ -60,7 +60,7 @@ export function selfTest(s) {
 
   const so = s.sound || {};
   if (s.sim) add({ id: 'sound', state: 'ok', title: `Heard a clap${SIM}`, detail: 'In a real room this checks the microphone and the sound cues.' });
-  else if (!so.enabled) add({ id: 'sound', state: 'off', title: 'Sound cues off', detail: 'Optional. With sound cues on, Nazar also hears thuds, crying and smoke alarms.' });
+  else if (!so.enabled) add({ id: 'sound', state: 'off', title: 'Sound cues off', detail: 'Optional. With sound cues on, Nazar also hears thuds, crying, smoke alarms, doorbells and phones.' });
   else if (!so.running) add({ id: 'sound', state: 'fix', title: 'Sound cues not running', detail: 'The microphone did not start.', fix: 'Turn sound cues off and on again in Settings.' });
   else if (so.clap) add({ id: 'sound', state: 'ok', title: 'Heard a clap', detail: 'The microphone and the sound cues work.' });
   else add({ id: 'sound', state: 'wait', title: 'Clap twice', detail: 'Nazar listens for it.', short: 'clap twice' });

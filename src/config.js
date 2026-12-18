@@ -47,17 +47,28 @@ export const CFG = {
   pReach: { tauS: 3.0, lingerM: 0.6, minApproach: 0.05 },
   // Compute follows risk: 2 fps empty room, 5 fps with people, 30 fps near a hazard.
   governor: { idle: 2, present: 5, hazard: 30, idleAfterMs: 3000, nearM: 1.2, nearEtaS: 3 },
-  sound: { minScore: 0.25, waterBoost: 0.3, waterHoldMs: 4000 },
+  sound: { waterBoost: 0.3, waterHoldMs: 4000, gapMs: 1500 },
   sos: { watchMs: 8000, stillMs: 3000, stillM: 0.15 },
   replay: { preMs: 5000, postMs: 2500, maxMs: 20000 },
   track: { matchDist: 0.22, lostMs: 1500, smooth: 0.45, velWindowMs: 800 },
 };
 
+// YAMNet class names (each checked against the model's own label list) and when each group counts: the lowest
+// score, and for cooking two hits within 10 s. Sound alone never plays the voice (a TV plays these sounds too);
+// only the smoke alarm alerts every phone.
 export const SOUND_GROUPS = {
-  water: ['Water tap, faucet', 'Bathtub (filling or washing)', 'Splash, splatter', 'Sink (filling or washing)'],
-  thud: ['Thump, thud', 'Shatter'],
-  cry: ['Baby cry, infant cry', 'Crying, sobbing'],
-  smoke: ['Smoke detector, smoke alarm'],
+  water: { names: ['Water tap, faucet', 'Bathtub (filling or washing)', 'Splash, splatter', 'Sink (filling or washing)', 'Fill (with liquid)'], min: 0.25 },
+  thud: { names: ['Thump, thud'], min: 0.25 },
+  cry: { names: ['Baby cry, infant cry', 'Crying, sobbing', 'Screaming'], min: 0.25 },
+  smoke: { names: ['Smoke detector, smoke alarm', 'Fire alarm'], min: 0.25 },
+  distraction: { names: ['Doorbell', 'Ding-dong', 'Knock', 'Telephone bell ringing', 'Ringtone', 'Alarm clock'], min: 0.30 },
+  cooking: { names: ['Frying (food)', 'Sizzle', 'Boiling', 'Steam whistle', 'Whistle'], min: 0.20, times: 2, withinMs: 10000 },
+  breaking: { names: ['Shatter', 'Smash, crash', 'Breaking', 'Glass'], min: 0.35 },
+};
+// What a distraction sound is called in status lines and alerts. A whistle while cooking counts as one too.
+export const DISTRACTION_CAUSE = {
+  Doorbell: 'Doorbell', 'Ding-dong': 'Doorbell', Knock: 'Knock at the door', 'Telephone bell ringing': 'Phone ringing',
+  Ringtone: 'Phone ringing', 'Alarm clock': 'Alarm clock', 'Steam whistle': 'Cooker whistle', Whistle: 'Whistle',
 };
 
 // Objects the room scan can turn into hazard zones (COCO labels from EfficientDet-Lite).

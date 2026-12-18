@@ -1,6 +1,6 @@
 // Risk engine (fast path). R = S x P(reach) x A(stage) x G(supervision), with a hysteresis ladder:
 // Watch -> Notice -> Voice -> Escalate, plus SOS from sound. Only this path can raise an alarm.
-import { CFG, HAZARDS } from './config.js';
+import { CFG, HAZARDS, DISTRACTION_CAUSE } from './config.js';
 import { Posture, stageFor, heightForAge, placeLifted } from './posture.js';
 import { Supervision } from './supervision.js';
 
@@ -47,7 +47,7 @@ export class Engine {
   reset() {
     this.zs = new Map();
     for (const z of this.zones) this.zs.set(z.id, fresh());
-    this.snd = { waterAt: -1e9, thudAt: -1e9, armed: false, sosAt: -1e9, smokeAt: -1e9, cryAt: -1e9 };
+    this.snd = { waterAt: -1e9, thudAt: -1e9, armed: false, sosAt: -1e9, smokeAt: -1e9, cryAt: -1e9, cookAt: -1e9, breakAt: -1e9 };
     this.childLog = [];
     this.stats = { childMs: 0, aloneMs: 0, aloneRun: 0, longestAlone: 0, voicePrompts: 0, voiceSupervised: 0, voiceSkipped: 0, notices: 0, last: null };
     this.ack = null;
@@ -250,6 +250,18 @@ export class Engine {
       if (now - so.cryAt > 30000) { so.cryAt = now; this.emit({ type: 'sound', group, label, now, text: 'Crying heard' }); }
     } else if (group === 'smoke') {
       if (now - so.smokeAt > 30000) { so.smokeAt = now; this.emit({ type: 'alarm', group, label, now, text: 'Smoke alarm heard' }); }
+    } else if (group === 'cooking') {
+      if (now - so.cookAt > 10 * 60000) this.emit({ type: 'sound', group, label, now, text: 'Cooking heard' });
+      so.cookAt = now;
+    } else if (group === 'breaking') {
+      // A notice only with the child in view: glass breaking near a toddler needs a look.
+      if (now - so.breakAt > 30000) { so.breakAt = now; this.emit({ type: 'sound', group, label, now, text: 'Something broke', notice: childRecent }); }
+    }
+    // A doorbell, a phone or a cooker whistle: adults count for less for 90 s (supervision.js). One message per window.
+    if (group === 'distraction' || (group === 'cooking' && /whistle/i.test(label))) {
+      const cause = DISTRACTION_CAUSE[label] || 'A distraction', fresh = !this.sup.distracted(now);
+      this.sup.distract(now, cause);
+      if (fresh) this.emit({ type: 'sound', group: 'distraction', label, now, text: `${cause} heard. Watching more closely for 90 s.` });
     }
   }
 
