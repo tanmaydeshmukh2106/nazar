@@ -984,6 +984,26 @@ function postureLine(snap) {
   return head + lift + (snap.reaching ? ', reaching up' : '');
 }
 
+// The hazard the card explains. It changes only when another one ranks higher, leads by 0.05, or has led for a
+// second, so the card does not flicker between hazards that are all near zero.
+const CARD_RANK = { watch: 0, notice: 1, voice: 2 };
+function cardTop(snap, now) {
+  const top = snap?.top;
+  if (!top) { A.cardTop = null; return null; }
+  const held = A.cardTop && A.cardTop.id !== top.z.id ? A.zones.find(z => z.id === A.cardTop.id) : null;
+  const hs = held && A.engine.state(held.id);
+  if (hs) {
+    const up = (CARD_RANK[top.s.state] || 0) - (CARD_RANK[hs.state] || 0);
+    const lead = top.s.R - hs.R;
+    if (up < 0 || (up === 0 && lead < 0.05 && !(lead > 0 && now - (A.cardTop.lead ??= now) >= 1000))) {
+      if (!(lead > 0)) A.cardTop.lead = null;
+      return { z: held, s: hs };
+    }
+  }
+  A.cardTop = { id: top.z.id, lead: null };
+  return top;
+}
+
 function renderLive() {
   const snap = A.snap, eng = A.engine, name = childName(), now = clockNow();
   const c = snap?.child;
@@ -991,7 +1011,7 @@ function renderLive() {
   $('#who').innerHTML = c
     ? `<span class="avatar">${esc(name[0] || '?')}</span><div><div class="nm">${esc(name)}</div><div class="meta">${esc(postureLine(snap))}, ${c.speed > 0.08 ? `moving ${c.speed.toFixed(2)} m/s` : 'still'}, ${near}</div></div>`
     : `<span class="avatar" style="opacity:.4">?</span><div><div class="nm">No child in view</div><div class="meta">${snap?.people ? (A.mode === 'live' ? 'Tap a person on the view to mark the child.' : 'Waiting.') : 'Waiting for someone to come into view.'}</div></div>`;
-  const top = snap?.top, lvl = snap?.status.level || 'idle';
+  const top = cardTop(snap, now), lvl = snap?.status.level || 'idle';
   const pill = $('#riskState');
   const pillLvl = ['sos', 'escalate', 'voice', 'notice', 'calm'].includes(lvl) ? lvl : 'watch';
   pill.className = 'pill l-' + pillLvl;
