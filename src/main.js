@@ -10,7 +10,7 @@ import { Recorder } from './recorder.js';
 import { Advisor, fmtMin } from './advisor.js';
 import { Voice } from './voice.js';
 import { VoiceBank } from './voicebank.js';
-import { callText, spokenCall } from './i18n.js';
+import { callText, spokenCall, ALERT_HI } from './i18n.js';
 import { Vision } from './vision.js';
 import { SoundCues } from './sound.js';
 import { FamilyHost, newCode } from './family.js';
@@ -221,7 +221,7 @@ function onEngine(a) {
       const ev = A.recorder.begin({ kind: 'zone', zoneId: a.zone.id, zoneKind: a.zone.kind, label: a.label, level: 'notice', aspect: A.aspect, why }, a.now, A.zones);
       a.s.eventId = ev.id;
       const title = `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`;
-      sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id });
+      sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id, hi: hiA('start', { kind: a.zone.kind, label: a.label, climb: !!a.climb, toward: a.s.vToward > 0.05, why: a.s.why }) });
       A.today.mark(A.snap?.child?.floor, a.zone.kind);
       countNearMiss(fixStore().tally, a.zone.id, Date.now());
       if (A.mode === 'live') save();
@@ -234,7 +234,7 @@ function onEngine(a) {
       speakAlert(a.zone.id);
       flash('voice', `${name}, ruko!`, a.climb ? `Climbing next to ${the}` : `About to reach ${the}`);
       // Once someone said "I'm going", later steps of the event reach the phones without ringing them.
-      sendFamily({ v: 2, level: 'voice', title: `Nazar spoke to ${name}`, body: why, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked });
+      sendFamily({ v: 2, level: 'voice', title: `Nazar spoke to ${name}`, body: why, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked, hi: hiA('voice', { why: a.s.why }) });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -243,7 +243,7 @@ function onEngine(a) {
       A.recorder.patch(a.s.eventId, { level: 'voice', skipped: true, why });
       flash('voice', `${name} at ${the}`, 'Voice limit reached here, so phones were alerted');
       voice.chime('voice');
-      sendFamily({ v: 2, level: 'voice', title: `${name} is at ${the}`, body: `${why} The voice limit for this hazard was reached, so only phones were alerted.`, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked });
+      sendFamily({ v: 2, level: 'voice', title: `${name} is at ${the}`, body: `${why} The voice limit for this hazard was reached, so only phones were alerted.`, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked, hi: hiA('skipped', { kind: a.zone.kind, label: a.label, why: a.s.why }) });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -252,21 +252,21 @@ function onEngine(a) {
       A.recorder.patch(a.s.eventId, { level: 'escalate' });
       flash('escalate', 'No answer', `${name} is still near ${the}`);
       voice.chime('escalate');
-      sendFamily({ v: 2, level: 'escalate', title: `Check on ${name} now`, body: `${name} has been near ${the} for ${a.afterS ?? 15} s and nobody answered. ${sentence(a.s.why, name)}`, why: a.s.why, eventId: a.s.eventId });
+      sendFamily({ v: 2, level: 'escalate', title: `Check on ${name} now`, body: `${name} has been near ${the} for ${a.afterS ?? 15} s and nobody answered. ${sentence(a.s.why, name)}`, why: a.s.why, eventId: a.s.eventId, hi: hiA('escalate', { kind: a.zone.kind, label: a.label, afterS: a.afterS ?? 15, why: a.s.why }) });
       break;
     }
     case 'climb': {
       const ev = A.recorder.begin({ kind: 'climb', label: 'Climbing', level: 'notice', aspect: A.aspect }, a.now, A.zones);
       a.ev.eventId = ev.id;
       A.capture?.start(ev.id, a.now, { title: `${name} is climbing`, level: 'notice' });
-      sendFamily({ level: 'notice', title: `${name} is climbing`, body: 'Not next to a window, balcony door or stairs. Nobody in reach.', eventId: ev.id });
+      sendFamily({ level: 'notice', title: `${name} is climbing`, body: 'Not next to a window, balcony door or stairs. Nobody in reach.', eventId: ev.id, hi: hiA('climb') });
       break;
     }
     case 'climb-end': {
       if (!a.ev.eventId) break;
       A.recorder.end(a.ev.eventId, a.now, { outcome: a.outcome });
       A.capture?.end(a.ev.eventId, a.now);
-      sendFamily({ level: 'clear', eventId: a.ev.eventId, title: 'The climbing alert is over', body: `${a.outcome}.` }, true);
+      sendFamily({ level: 'clear', eventId: a.ev.eventId, title: 'The climbing alert is over', body: `${a.outcome}.`, hi: hiA('climbEnd', { outcome: a.outcome }) }, true);
       break;
     }
     case 'turned-back': {
@@ -279,12 +279,12 @@ function onEngine(a) {
       if (ev) A.recorder.end(ev.id, a.now, { outcome });
       A.capture?.end(a.s.eventId, a.now);
       // Phones that were alerted about this event learn how it ended.
-      sendFamily({ level: 'clear', eventId: a.s.eventId, title: `The ${theName(a.label).slice(4)} alert is over`, body: `${outcome}.` }, true);
+      sendFamily({ level: 'clear', eventId: a.s.eventId, title: `The ${theName(a.label).slice(4)} alert is over`, body: `${outcome}.`, hi: hiA('end', { kind: a.zone.kind, label: a.label, outcome }) }, true);
       break;
     }
     case 'ack': {
       for (const s of A.zones.map(z => A.engine.state(z.id))) if (s && (s.state !== 'watch' || s.pendingEnd != null) && s.eventId) A.recorder.patch(s.eventId, { acked: a.by });
-      sendFamily({ level: 'ack', by: a.by, title: `${a.by} is going`, body: 'The other phones will not be alerted.' });
+      sendFamily({ level: 'ack', by: a.by, title: `${a.by} is going`, body: 'The other phones will not be alerted.', hi: hiA('ack', { by: a.by }) });
       break;
     }
     case 'sos': {
@@ -294,15 +294,15 @@ function onEngine(a) {
       const how = { fall: 'saw a fall', both: 'heard a thud and saw a fall' }[a.cause] || 'heard a thud';
       flash('sos', 'SOS', `${{ fall: 'A fall', both: 'A thud and a fall' }[a.cause] || 'A thud'}, then no movement from ${name}`);
       voice.chime('sos');
-      sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: `The guardian ${how}, then saw no movement.`, eventId: ev.id });
+      sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: `The guardian ${how}, then saw no movement.`, eventId: ev.id, hi: hiA('sos', { cause: a.cause }) });
       break;
     }
     case 'sound': {
       const ev = A.recorder.begin({ kind: 'sound', label: a.text, level: 'info', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: `Heard: ${a.label}` });
       toast(a.text, '', 'info');
-      if (a.group === 'cry') sendFamily({ level: 'info', title: `${name} may be crying`, body: 'Heard by the guardian phone.' });
-      else if (a.notice) sendFamily({ level: 'notice', title: a.text, body: `${name} is in the room. Heard by the guardian phone.`, eventId: ev.id });
+      if (a.group === 'cry') sendFamily({ level: 'info', title: `${name} may be crying`, body: 'Heard by the guardian phone.', hi: hiA('cry') });
+      else if (a.notice) sendFamily({ level: 'notice', title: a.text, body: `${name} is in the room. Heard by the guardian phone.`, eventId: ev.id, hi: hiA('sound', { text: a.text }) });
       else feed('info', a.text);
       break;
     }
@@ -315,36 +315,36 @@ function onEngine(a) {
       A.capture?.start(ev.id, a.now, { title: `${name} may have gone out`, level: 'escalate' }); A.capture?.end(ev.id, a.now);
       flash('escalate', `${name} may have gone out`, `Last seen at ${theName(a.label)}, open. Every family phone alerted.`);
       voice.chime('escalate');
-      sendFamily({ level: 'escalate', title: `${name} may have gone out of ${theName(a.label)}`, body: `Last seen at ${theName(a.label)}, which is open, then out of view for 10 s. Please check now.`, eventId: ev.id });
+      sendFamily({ level: 'escalate', title: `${name} may have gone out of ${theName(a.label)}`, body: `Last seen at ${theName(a.label)}, which is open, then out of view for 10 s. Please check now.`, eventId: ev.id, hi: hiA('gone', { kind: a.zone.kind, label: a.label }) });
       break;
     }
     case 'back-in-view': {
       feed('ack', `${name} is back in view after ${a.afterS} s`);
-      sendFamily({ level: 'clear', eventId: A.goneEv, title: `${name} is back in view`, body: `Seen again in the room after ${a.afterS} s.` }, true);
+      sendFamily({ level: 'clear', eventId: A.goneEv, title: `${name} is back in view`, body: `Seen again in the room after ${a.afterS} s.`, hi: hiA('back', { afterS: a.afterS }) }, true);
       A.goneEv = null;
       break;
     }
     case 'exit-open': {
       const title = `${theName(a.label).replace(/^t/, 'T')} is open`, line = `Open for 2 minutes, with ${name} in the room and no adult in view.`;
       feed('info', title); toast(title, line, 'notice');
-      sendFamily({ level: 'info', title, body: line });
+      sendFamily({ level: 'info', title, body: line, hi: hiA('exitOpen', { kind: a.exit?.kind || 'exit', label: a.label }) });
       break;
     }
     // Nap mode (FEATURES B14): the voice stays off while the child is on the bed.
     case 'nap-waking':
       feed('info', `${name} is waking up`);
-      sendFamily({ level: 'info', title: `${name} is waking up`, body: `Sitting up on ${theName(a.label)} during nap mode.` });
+      sendFamily({ level: 'info', title: `${name} is waking up`, body: `Sitting up on ${theName(a.label)} during nap mode.`, hi: hiA('napWaking', { kind: 'bed', label: a.label }) });
       break;
     case 'nap-edge': {
       const where = theName(a.label), ev = A.recorder.begin({ kind: 'nap', zoneId: a.zone?.id, label: `Near the edge of ${where}`, level: 'notice', aspect: A.aspect }, a.now, A.zones);
       A.recorder.end(ev.id, a.now, { outcome: 'Phones alerted, voice kept off' });
       A.capture?.start(ev.id, a.now, { title: `${name} is near the edge of ${where}`, level: 'notice' }); A.capture?.end(ev.id, a.now);
-      sendFamily({ level: 'notice', title: `${name} is near the edge of ${where}`, body: `${name} is up on ${where} during nap mode. The voice stays off so it does not startle ${name}.`, eventId: ev.id });
+      sendFamily({ level: 'notice', title: `${name} is near the edge of ${where}`, body: `${name} is up on ${where} during nap mode. The voice stays off so it does not startle ${name}.`, eventId: ev.id, hi: hiA('napEdge', { kind: 'bed', label: a.label }) });
       break;
     }
     case 'nap-left':
       feed('info', `${name} is off ${theName(a.label)}. The voice is back on.`);
-      sendFamily({ level: 'info', title: `${name} is up and off ${theName(a.label)}`, body: 'No adult in view, so the voice is back on.' });
+      sendFamily({ level: 'info', title: `${name} is up and off ${theName(a.label)}`, body: 'No adult in view, so the voice is back on.', hi: hiA('napLeft', { kind: 'bed', label: a.label }) });
       break;
     case 'nap-off':
       feed('info', 'Nap mode ended: up with an adult for 2 minutes');
@@ -353,12 +353,12 @@ function onEngine(a) {
     case 'alone': {
       const w = watcher(), title = `${name} is alone in ${A.mode === 'sim' ? 'the living room' : 'the room'} (${aloneFor(a.secs)})`;
       feed('notice', title);
-      sendFamily({ level: 'notice', title, body: w ? `No adult in view. Sent to ${w.name}, who is watching.` : 'No adult in view.', to: w?.peer });
+      sendFamily({ level: 'notice', title, body: w ? `No adult in view. Sent to ${w.name}, who is watching.` : 'No adult in view.', to: w?.peer, hi: hiA('alone', { sim: A.mode === 'sim', secs: a.secs, watcher: w?.name }) });
       break;
     }
     case 'fall-check':
       feed('notice', `${name} came down fast from climbing`);
-      sendFamily({ level: 'notice', title: `Check on ${name}`, body: `${name} came down fast from climbing.` });
+      sendFamily({ level: 'notice', title: `Check on ${name}`, body: `${name} came down fast from climbing.`, hi: hiA('fallCheck') });
       break;
     case 'alarm': {
       const ev = A.recorder.begin({ kind: 'sound', label: a.text, level: 'escalate', aspect: A.aspect }, a.now, A.zones);
@@ -366,7 +366,7 @@ function onEngine(a) {
       A.capture?.start(ev.id, a.now, { title: a.text, level: 'escalate' }); A.capture?.end(ev.id, a.now);
       flash('escalate', a.text, 'Every family phone alerted');
       voice.chime('escalate');
-      sendFamily({ level: 'escalate', title: a.text, body: 'Heard by the guardian phone. Please check now.', eventId: ev.id });
+      sendFamily({ level: 'escalate', title: a.text, body: 'Heard by the guardian phone. Please check now.', eventId: ev.id, hi: hiA('alarm', { text: a.text }) });
       break;
     }
   }
@@ -390,6 +390,9 @@ function speakAlert(zoneId) {
 }
 
 // ---------------------------------------------------------------- family phones (guardian side)
+// Every family alert also carries its Hindi text (i18n.js); each family phone shows the language its owner picked.
+const hiA = (k, v = {}) => ALERT_HI[k]({ name: childName(), ...v });
+
 function sendFamily(al, quiet = false) {
   al.at = Date.now();
   if (A.host?.count) A.host.sendAlert(al);
@@ -730,7 +733,7 @@ function handCheck(now, snap) {
     A.handAlertAt = now;
     const ev = A.recorder.begin({ kind: 'sound', label: `Possibly holding ${hit.label}`, level: 'notice', aspect: A.aspect }, now, A.zones);
     A.recorder.end(ev.id, now, { outcome: 'Family phones alerted' });
-    sendFamily({ level: 'notice', title: `${childName()} may be holding ${hit.label}`, body: 'Seen near the hand by the guardian phone.' });
+    sendFamily({ level: 'notice', title: `${childName()} may be holding ${hit.label}`, body: 'Seen near the hand by the guardian phone.', hi: hiA('holding', { obj: hit.label }) });
   }
 }
 
@@ -1106,7 +1109,7 @@ const guardView = new GuardView({
   onHere: () => {
     A.engine?.here(clockNow());
     feed('ack', 'An adult in the room said they are here');
-    sendFamily({ level: 'ack', title: `An adult is with ${childName()}`, body: 'Someone tapped “I’m here” on the guardian phone.' });
+    sendFamily({ level: 'ack', title: `An adult is with ${childName()}`, body: 'Someone tapped “I’m here” on the guardian phone.', hi: hiA('here') });
   },
   onHelp: () => showSosHelp({ kind: 'fall', hazard: 'Possible fall', at: Date.now(), sentence: A.snap?.status?.detail || '', childName: childName() }),
   onCamera: () => guardView.show(false),
@@ -1125,13 +1128,13 @@ const held = () => A.mode === 'live' && performance.now() < A.holdUntil;
 function holdGuard(on) {
   if (on) {
     A.engine?.pause(clockNow());
-    if (A.goneEv) { sendFamily({ level: 'clear', eventId: A.goneEv, title: 'Guarding paused by an adult', body: 'An adult paused the guardian phone.' }, true); A.goneEv = null; }
+    if (A.goneEv) { sendFamily({ level: 'clear', eventId: A.goneEv, title: 'Guarding paused by an adult', body: 'An adult paused the guardian phone.', hi: hiA('pausedEnd') }, true); A.goneEv = null; }
   }
   A.holdUntil = on ? performance.now() + HOLD_MS : 0;
   clearTimeout(A.holdT);
   if (on) A.holdT = setTimeout(() => { if (A.mode === 'live' && A.holdUntil) holdGuard(false); }, HOLD_MS);
   feed('info', on ? 'Guarding paused for 10 minutes' : 'Guarding again');
-  sendFamily({ level: 'info', title: on ? 'Guarding paused for 10 minutes' : 'Guarding again', body: on ? 'An adult paused the guardian phone. It starts again by itself.' : '' }, true);
+  sendFamily({ level: 'info', title: on ? 'Guarding paused for 10 minutes' : 'Guarding again', body: on ? 'An adult paused the guardian phone. It starts again by itself.' : '', hi: hiA('pause', { on }) }, true);
   A.host?.send(A.host.heartbeat());
 }
 
@@ -1459,11 +1462,12 @@ function onHealth({ started, ended }, health) {
     const title = c.id.startsWith('battery') && typeof b?.level === 'number' ? `${c.title}, ${Math.round(b.level * 100)}%` : c.title;
     const action = c.id === 'moved' ? { label: 'Measure again', on: () => setup.open(SETUP_STEPS.findIndex(s => s.id === 'measure'), { only: true }) } : null;
     toast(title, c.detail, c.level, action);
-    if (c.family) sendFamily({ level: 'notice', title: c.id === 'moved' ? 'The guardian phone moved' : title, body: c.detail }, true);
+    if (c.family) sendFamily({ level: 'notice', title: c.id === 'moved' ? 'The guardian phone moved' : title, body: c.detail,
+      hi: hiA('health', { id: c.id, pct: c.id.startsWith('battery') && typeof b?.level === 'number' ? Math.round(b.level * 100) : null }) }, true);
     if (c.family && A.host?.count) feed('notice', title);
   }
   // The family hears when the guardian can see again.
-  if (ended.some(id => ['covered', 'dark', 'paused'].includes(id)) && health.seeing) sendFamily({ level: 'info', title: 'The guardian can see again', body: '' }, true);
+  if (ended.some(id => ['covered', 'dark', 'paused'].includes(id)) && health.seeing) sendFamily({ level: 'info', title: 'The guardian can see again', body: '', hi: hiA('seeAgain') }, true);
   if (started.includes('stalled')) restartPipeline();
 }
 // Watchdog: no processed frame for 3 s while on screen. Rebuild the pose model and start the camera again.

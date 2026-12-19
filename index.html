@@ -182,31 +182,31 @@
 <section id="family" class="screen" hidden>
   <header class="mon-head">
     <button class="icon-btn" id="famBack" aria-label="Back to start"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-    <div class="mon-title"><span class="logo sm" aria-hidden="true"></span><b>Nazar</b><span class="mode">Family phone</span></div>
-    <div class="chips"><span class="chip" id="famConn">Not connected</span></div>
+    <div class="mon-title"><span class="logo sm" aria-hidden="true"></span><b>Nazar</b><span class="mode" data-hi="mode">Family phone</span></div>
+    <div class="chips"><button class="btn sm" id="famLang" lang="hi">हिन्दी</button><span class="chip" id="famConn">Not connected</span></div>
   </header>
   <main class="fam">
     <div class="fam-join" id="famJoin">
-      <h2>Join a guardian phone</h2>
-      <p class="muted">Scan the QR code on the guardian phone, or type its six-character code here.</p>
-      <label class="field"><span>Code</span><input id="famCode" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="abc234"></label>
-      <label class="field"><span>Your name</span><input id="famName" maxlength="24" placeholder="Mum, Papa, Dadi"></label>
-      <div class="field"><span>Where are you</span><div class="seg" id="famWhere"><button data-v="home">At home</button><button data-v="away">Away</button></div></div>
-      <p class="muted sm">Notices go to phones at home. Urgent alerts go to every phone.</p>
-      <button class="btn primary big" id="famConnect">Connect</button>
+      <h2 data-hi="joinH">Join a guardian phone</h2>
+      <p class="muted" data-hi="joinP">Scan the QR code on the guardian phone, or type its six-character code here.</p>
+      <label class="field"><span data-hi="code">Code</span><input id="famCode" maxlength="6" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="abc234"></label>
+      <label class="field"><span data-hi="yourName">Your name</span><input id="famName" maxlength="24" placeholder="Mum, Papa, Dadi" data-hi-ph="namePh"></label>
+      <div class="field"><span data-hi="where">Where are you</span><div class="seg" id="famWhere"><button data-v="home" data-hi="home">At home</button><button data-v="away" data-hi="away">Away</button></div></div>
+      <p class="muted sm" data-hi="route">Notices go to phones at home. Urgent alerts go to every phone.</p>
+      <button class="btn primary big" id="famConnect" data-hi="connect">Connect</button>
       <p class="err" id="famErr"></p>
-      <p class="muted sm">Phones link directly to each other over the internet. Alerts carry the reason, and the view shows stick figures only.</p>
+      <p class="muted sm" data-hi="privacy">Phones link directly to each other over the internet. Alerts carry the reason, and the view shows stick figures only.</p>
     </div>
     <div class="fam-live" id="famLive" hidden>
       <div class="status big lvl-idle" id="famStatus"><span class="dot"></span><div><b id="famStTitle">Connecting</b><small id="famStDetail"></small></div></div>
       <p class="fam-guard lvl-idle" id="famGuard"><span class="dot"></span><span id="famGuardText">Waiting for the guardian</span></p>
-      <div class="fam-view"><canvas id="famView"></canvas><span class="fam-note">Stick figures, unless you ask to see the room. No video ever goes to a server.</span></div>
-      <button class="btn" id="famSee" hidden>See the room</button>
+      <div class="fam-view"><canvas id="famView"></canvas><span class="fam-note" data-hi="viewNote">Stick figures, unless you ask to see the room. No video ever goes to a server.</span></div>
+      <button class="btn" id="famSee" hidden data-hi="see">See the room</button>
       <p class="muted sm" id="famSeeMsg" hidden></p>
       <div class="row fam-watch"><button class="btn" id="famWatch">I’m watching</button><span class="muted sm" id="famWatchMsg">Say you are keeping an eye on the child. Alone notices come to you first.</span></div>
-      <div class="field" id="famNapRow" hidden><span>Nap mode</span><div class="seg" id="famNap"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
-      <div class="field"><span>Where are you</span><div class="seg" id="famWhereLive"><button data-v="home">At home</button><button data-v="away">Away</button></div></div>
-      <h3>Alerts</h3>
+      <div class="field" id="famNapRow" hidden><span data-hi="nap">Nap mode</span><div class="seg" id="famNap"><button data-v="on" data-hi="on">On</button><button data-v="off" data-hi="off">Off</button></div></div>
+      <div class="field"><span data-hi="where">Where are you</span><div class="seg" id="famWhereLive"><button data-v="home" data-hi="home">At home</button><button data-v="away" data-hi="away">Away</button></div></div>
+      <h3 data-hi="alerts">Alerts</h3>
       <ul class="feed" id="famAlerts"></ul>
     </div>
   </main>
@@ -216,7 +216,7 @@
     <p class="fv-cap" id="fvCap"></p>
     <span class="mono fv-left" id="fvLeft"></span>
     <p class="fv-msg" id="fvMsg">Connecting to the room</p>
-    <div class="fv-bar"><button class="btn" id="fvMore">+60 s</button><button class="btn primary" id="fvClose">Close</button></div>
+    <div class="fv-bar"><button class="btn" id="fvMore" data-hi="more">+60 s</button><button class="btn primary" id="fvClose" data-hi="close">Close</button></div>
   </div>
   <div class="fam-alert" id="famAlert" role="alert" hidden>
     <div class="fa-card">
@@ -224,9 +224,9 @@
       <b id="faTitle"></b>
       <p id="faBody"></p>
       <canvas class="fa-snap" id="faSnap" hidden aria-hidden="true"></canvas>
-      <button class="btn primary big" id="faGo">I’m going</button>
-      <button class="btn" id="faHelp" hidden>Emergency help</button>
-      <button class="btn" id="faSee" hidden>See the room</button>
+      <button class="btn primary big" id="faGo" data-hi="go">I’m going</button>
+      <button class="btn" id="faHelp" hidden data-hi="help">Emergency help</button>
+      <button class="btn" id="faSee" hidden data-hi="see">See the room</button>
       <button class="btn ghost" id="faDismiss">Dismiss</button>
     </div>
   </div>
