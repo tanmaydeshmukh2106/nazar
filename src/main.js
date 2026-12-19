@@ -38,6 +38,7 @@ import { aloneFor, watching, watchLeft } from './alone.js';
 // Install and offline
 import { setupInstall } from './ui/install.js';
 import { showSosHelp } from './ui/sos.js';
+import { enhance } from './ui/motion.js';
 
 const QR_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
 const $ = s => document.querySelector(s);
@@ -842,7 +843,7 @@ function buildSettings() {
   <div class="card"><div class="card-h"><h3>Recordings</h3><span class="muted sm mono" id="stRecSize"></span></div>
     <p class="muted sm">${isSim ? 'Snapshots of the demo room from 5 seconds before each alert until 5 seconds after it, kept in memory for this tour.' : 'Snapshots from 5 seconds before each alert until 5 seconds after it, to see how it happened. Kept on this phone for 7 days and never sent to a server. Off unless you choose. None while Stick figures only is on.'}</p>
     <div class="seg" id="stRec">${[['off', 'Off'], ['snaps', 'Snapshots'], ['video', 'Snapshots and video']].map(([v, l]) => `<button data-v="${v}" class="${recMode() === v ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${isSim ? '' : '<div class="row"><button class="btn danger" id="stRecDel">Delete all recordings</button></div>'}</div>
+    ${isSim ? '' : '<div class="row"><button class="btn danger" id="stRecDel" data-hold="1200">Delete all recordings</button></div>'}</div>
   ${isSim ? `<div class="card"><div class="card-h"><h3>Simulation</h3></div><p class="muted sm">The simulated child, Aaru, is a crawler who can stand. The room has a balcony door, a stove and a water bucket, and its floor is already measured.</p><div class="row"><button class="btn" id="stRestart">Restart the simulation</button><a class="btn ghost" href="#/guard">Guard a real room</a></div></div>`
     : `<div class="card"><div class="card-h"><h3>Sensing</h3></div><div class="set-group">
       <label class="toggle"><span>Sound cues<small>Running water, thuds, crying, smoke alarms, doorbells, phone rings, cooking and breaking glass. Uses the microphone; nothing is recorded.</small></span><input type="checkbox" id="stSound" ${A.sound?.on ? 'checked' : ''}></label>
@@ -851,7 +852,7 @@ function buildSettings() {
       <label class="field"><span>Camera</span><select id="stCam">${camOptions()}</select></label>
     </div></div>
     <div class="card"><div class="card-h"><h3>Room</h3></div><div class="row"><button class="btn" id="stZones">Edit the dangers</button><button class="btn" id="stFloor">Measure the floor</button><button class="btn" id="stFamily">Add a family phone</button><button class="btn" id="stChild">Set up again</button></div></div>
-    <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones, taught doors, your recorded voice and any recordings stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset">Erase everything</button></div>`}`;
+    <div class="card"><div class="card-h"><h3>Data on this phone</h3></div><p class="muted sm">Settings, zones, taught doors, your recorded voice and any recordings stay in this browser. Events are kept in memory for this session only.</p><button class="btn danger" id="stReset" data-hold="1200">Erase everything</button></div>`}`;
   childSettings.mount(el.querySelector('#stCv'), isSim ? 'sim' : 'settings');
   const on = (id, ev, fn) => { const x = el.querySelector('#' + id); if (x) x[ev] = fn; };
   on('stSelfRun', 'onclick', e => {
@@ -1573,4 +1574,5 @@ function leaveFamily() { famPhone.leave(); }
 
 // Install and offline
 setupInstall();
+enhance();   // pill glide, hold to confirm, toggle squash
 route();

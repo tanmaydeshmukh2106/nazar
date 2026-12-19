@@ -25,7 +25,7 @@ export class GuardView {
       <div class="gv-mid" aria-live="polite"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-word"></div><p class="gv-line"></p></div>
       <ul class="gv-facts"></ul>
       <div class="gv-flood" hidden role="alert"><svg class="gv-shape" viewBox="0 0 24 24" aria-hidden="true"></svg><div class="gv-fword"></div><div class="gv-hz"></div><p class="gv-fline"></p><button class="btn gv-here">I’m here</button><button class="btn gv-help" hidden>Emergency help</button></div>
-      <div class="gv-sheet" hidden role="menu"><button role="menuitem" data-a="camera">Show camera</button><button role="menuitem" data-a="health">Health</button><button role="menuitem" data-a="projector">Projector view</button><button role="menuitem" data-a="pause" hidden>Pause for 10 minutes</button><button role="menuitem" data-a="setup">Setup</button><button role="menuitem" data-a="stop">Stop guarding</button><button role="menuitem" data-a="close">Close</button></div>`;
+      <div class="gv-sheet" hidden role="menu"><button role="menuitem" data-a="camera">Show camera</button><button role="menuitem" data-a="health">Health</button><button role="menuitem" data-a="projector">Projector view</button><button role="menuitem" data-a="pause" hidden>Pause for 10 minutes</button><button role="menuitem" data-a="setup">Setup</button><button role="menuitem" data-a="stop" data-hold="1200">Stop guarding</button><button role="menuitem" data-a="close">Close</button></div>`;
     document.body.appendChild(el);
     const $ = s => el.querySelector(s);
     this.$ = $;
