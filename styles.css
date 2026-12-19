@@ -632,6 +632,11 @@ a { color: var(--text); text-underline-offset: 3px; }
 /* Who is viewing stays on top of the flood, in the flood's dark ink. */
 .gv.viewing .gv-top { position: relative; z-index: 1; }
 .gv.flooding { z-index: 80; }   /* an alert shows above Health and the projector view */
+.today-map { display: block; width: 100%; height: 220px; margin-top: var(--s4); border-radius: var(--r-ctl); }
+.today-trace { display: block; width: 100%; height: 96px; margin-top: var(--s3); border-radius: var(--r-ctl); }
+.today-key { display: flex; align-items: center; gap: 6px; margin: var(--s2) 0 0; }
+.today-key .tk-shade { width: 12px; height: 12px; border-radius: 3px; background: rgba(236,238,240,0.5); }
+.today-key .tk-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--notice); margin-left: var(--s3); }
 .modal.sos-help { z-index: 85; }   /* first aid opens over an alert, on either phone */
 .sos-help .sos-steps { margin: 16px 0 8px; padding-left: 22px; display: grid; gap: 6px; }
 .sos-help .sos-what h3 { margin: 0; }

@@ -248,7 +248,8 @@ export function drawCalib(ctx, vp, pts, floor) {
 }
 
 // Top-down floor map in metres.
-export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
+// today (optional): { cells, dots } from Today.view(), drawn as time spent (neutral shade) and near-miss starts.
+export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks, today = null) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const W = cv.clientWidth, H = cv.clientHeight;
   if (!W || !H) return;
@@ -269,6 +270,7 @@ export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
   // Fit the map to what matters: the near edge of the view, the hazards and the people.
   const pts = [...view.slice(0, 2), ...segs.flatMap(o => o.seg)];
   for (const t of tracks) if (t.visible && t.floor) pts.push(t.floor);
+  for (const c of today?.cells || []) pts.push({ x: c.x, z: c.z }, { x: c.x + c.w, z: c.z + c.w });
   if (pts.length < 3) pts.push(...view.slice(2));
   if (floor.mode === 'sheet') pts.push({ x: 0, z: 0 }, { x: 0.21, z: 0.297 });
   if (!pts.length) return;
@@ -289,6 +291,11 @@ export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
   if (floor.mode === 'sheet') {
     ctx.beginPath(); [[0, 0], [0.21, 0], [0.21, 0.297], [0, 0.297]].forEach(([x, z], i) => { const m = M(x, z); i ? ctx.lineTo(m[0], m[1]) : ctx.moveTo(m[0], m[1]); });
     ctx.closePath(); ctx.fillStyle = 'rgba(236,238,240,0.8)'; ctx.fill();
+  }
+  for (const c of today?.cells || []) {
+    const a = M(c.x, c.z + c.w), b = M(c.x + c.w, c.z);
+    ctx.fillStyle = `rgba(236,238,240,${(0.08 + 0.55 * Math.sqrt(c.f)).toFixed(3)})`;
+    ctx.fillRect(a[0] + 0.5, a[1] + 0.5, b[0] - a[0] - 1, b[1] - a[1] - 1);
   }
   ctx.font = '600 11px Inter, system-ui, sans-serif';
   for (const { z, seg } of segs) {
@@ -315,11 +322,41 @@ export function drawFloorMap(cv, floor, zones, stateOf, snap, tracks) {
       ctx.strokeStyle = COLORS.adult; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(m[0], m[1], 6, 0, Math.PI * 2); ctx.stroke();
     }
   }
+  for (const d of today?.dots || []) {
+    const m = M(d.x, d.z);
+    ctx.fillStyle = `rgb(${STATE_RGB.notice})`; ctx.strokeStyle = COLORS.ink1; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(m[0], m[1], 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
   // Scale bar.
   const sb = M(minX + 0.2, minZ + 0.25), sb2 = [sb[0] + s, sb[1]];
   ctx.strokeStyle = COLORS.text2; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sb[0], sb[1]); ctx.lineTo(sb2[0], sb2[1]); ctx.stroke();
   ctx.fillStyle = COLORS.text2; ctx.font = `500 11px ${MONO}`; ctx.fillText('1 m', sb[0], sb[1] - 6);
   if (snap?.child && floor.mode === 'assumed') { ctx.fillStyle = COLORS.text3; ctx.font = '12px Inter, system-ui, sans-serif'; ctx.fillText('Approximate: floor not measured', 10, 16); }
+}
+
+// The top risk of the last 2 minutes as a line, with the phone alert (0.30) and voice (0.60) levels drawn.
+// trace: [{ t, R }] from Today; now on the same clock.
+export function drawTrace(cv, trace, now, spanMs = 120000) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = COLORS.ink1; ctx.fillRect(0, 0, W, H);
+  const top = 8, bot = H - 18, X = t => W * (1 - (now - t) / spanMs), Y = R => bot - Math.min(1, Math.max(0, R)) * (bot - top);
+  ctx.font = `500 10px ${MONO}`;
+  for (const [R, st, label] of [[0.3, 'notice', '0.30 phone'], [0.6, 'voice', '0.60 voice']]) {
+    ctx.strokeStyle = `rgba(${STATE_RGB[st]},0.6)`; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, Y(R)); ctx.lineTo(W, Y(R)); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = `rgb(${STATE_RGB[st]})`; ctx.fillText(label, 6, Y(R) - 4);
+  }
+  ctx.fillStyle = COLORS.text3; ctx.fillText('2 min ago', 6, H - 5); ctx.fillText('now', W - 26, H - 5);
+  const pts = trace.filter(p => p.t >= now - spanMs);
+  if (pts.length < 2) return;
+  ctx.strokeStyle = COLORS.text; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
+  ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(X(p.t), Y(p.R)) : ctx.moveTo(X(p.t), Y(p.R)))); ctx.stroke();
 }
 
 // One frame of a keypoint replay.

@@ -32,6 +32,7 @@ import { GuardView } from './ui/guardview.js';
 import { HealthView } from './ui/healthview.js';
 import { ProjectorView } from './ui/projector.js';
 import { perf, Bench, Rate, Tiers, batteryPerHour, reportTable, uptimeText } from './perf.js';
+import { Today } from './today.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
@@ -69,7 +70,7 @@ const A = {
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
   tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
-  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), batt0: null, batt1: null,
+  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), today: new Today(), batt0: null, batt1: null,
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
 const canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -113,7 +114,7 @@ function initPipeline() {
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
     lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 },
-    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), batt0: null, batt1: null });
+    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), today: new Today(), batt0: null, batt1: null });
   perf.clear();
 }
 
@@ -196,6 +197,7 @@ function process(now) {
   if (A.mode === 'sim') A.simLog.statuses.add(snap.status.title);
   A.governor.update(now, snap);
   A.snap = snap;
+  A.today.frame(now, snap.child?.floor || null, snap.top?.s.R || 0);
   const ema = (a, b) => (a ? a * 0.85 + b * 0.15 : b);
   A.timings.pose = A.mode === 'sim' ? 0 : A.vision.ms;
   A.timings.track = ema(A.timings.track, t2 - t1);
@@ -218,6 +220,7 @@ function onEngine(a) {
       a.s.eventId = ev.id;
       const title = `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`;
       sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id });
+      A.today.mark(A.snap?.child?.floor, a.zone.kind);
       A.capture?.start(ev.id, a.now, { title, level: 'notice' });
       break;
     }
@@ -934,6 +937,14 @@ function renderEvents() {
 }
 function renderEventsCount() { const n = A.recorder.events.length; $('#evCount').hidden = !n; $('#evCount').textContent = String(n); }
 
+// Today on the Insights tab (FEATURES C3): time spent and near-miss starts on the floor map, and the risk trace.
+function drawToday() {
+  if (!A.engine || !A.today) return;
+  const calm = id => { const st = A.engine.state(id); return st && { seg: st.seg, state: 'watch' }; };
+  D.drawFloorMap($('#todayMap'), A.floor, A.zones, calm, null, [], A.today.view());
+  D.drawTrace($('#todayTrace'), A.today.trace, clockNow());
+}
+
 function renderInsights() {
   if (!A.advisor) return;
   const ev = A.recorder.events.filter(e => e.kind === 'zone');
@@ -1309,6 +1320,7 @@ function ui() {
     if (A.tab === 'events') renderEvents();
     if (A.tab === 'insights') renderInsights();
   }
+  if (A.tab === 'insights' && performance.now() - (A.todayAt || 0) > 500) { A.todayAt = performance.now(); drawToday(); }
   updateHint();
 }
 
