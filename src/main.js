@@ -31,7 +31,7 @@ import { loadRoom3D } from './ui/room3d.js';
 import { GuardView } from './ui/guardview.js';
 import { HealthView } from './ui/healthview.js';
 import { ProjectorView } from './ui/projector.js';
-import { perf, Bench, Rate, uptimeText } from './perf.js';
+import { perf, Bench, Rate, Tiers, batteryPerHour, reportTable, uptimeText } from './perf.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
@@ -68,7 +68,7 @@ const A = {
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
   tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
-  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(),
+  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), batt0: null, batt1: null,
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
 const canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -112,7 +112,7 @@ function initPipeline() {
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
     lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 },
-    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate() });
+    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), batt0: null, batt1: null });
   perf.clear();
 }
 
@@ -172,6 +172,7 @@ function loop(t) {
 function process(now) {
   A.frameStart = performance.now();
   A.rate.add(now);   // the demo room's own clock there, so a catch-up after a stall is not counted as speed
+  A.tiers.frame(A.governor.tier, now);
   let lists = [];
   if (A.mode === 'sim') lists = A.sim.landmarks();
   else { try { lists = A.vision.detect(A.video); A.lastFrameAt = performance.now(); } catch (e) { console.warn(e); return; } }
@@ -369,9 +370,10 @@ function speakAlert(zoneId) {
   const live = A.mode === 'live', clips = live && settings.useClip, session = A.session;
   const text = spokenCall(live ? settings : { ...settings, name: childName(), sayName: '' });
   const t0 = A.frameStart || performance.now(), at = performance.now();
+  perf.add('decide', at - t0);   // timing marks (SUBMISSION M1): frame start, decision, first sound
   const r = voice.call({ text, lang: settings.lang, clips });
   // From the start of the frame that raised the alert (before the pose model ran) to the first sound.
-  r.started.then(ts => { if (ts) { A.latency = ts - t0; perf.add('voice', A.latency); } });
+  r.started.then(ts => { if (ts) { A.latency = ts - t0; perf.add('voice', A.latency); perf.add('speak', ts - at); } });
   voice.vibrate([250, 120, 250]);
   if (!settings.rhyme) return;
   r.ended.then(() => sleep(Math.max(0, 2000 - (performance.now() - at)))).then(() => {
@@ -1138,6 +1140,8 @@ function healthData() {
   row('sound', 'Sounds', 'CPU');
   row('track', 'Tracking', 'CPU');
   row('risk', 'Risk engine', 'CPU');
+  row('decide', 'Frame to decision', 'CPU');
+  row('speak', 'Decision to voice', 'Speech');
   const phones = A.host?.phones() || [];
   const ago = A.host?.beatAt ? Math.round((Date.now() - A.host.beatAt) / 1000) : null;
   const rows = [
@@ -1154,6 +1158,12 @@ function healthData() {
 }
 function healthTick(force) {
   const now = performance.now();
+  // Two battery readings while unplugged give % per hour for the session report; plugging in starts again.
+  const b = A.sensors?.battery?.known ? A.sensors.battery : A.governor?.battery;
+  if (typeof b?.level === 'number') {
+    if (b.charging) A.batt0 = null;
+    else { A.batt1 = { level: b.level, at: Date.now() }; A.batt0 ??= A.batt1; }
+  }
   if (A.bench.tick(now, () => perf.summary(), r => !!r.track?.count)) A.bench.endedAt = Date.now();
   if (!healthView.on || (!force && now - (A.hvAt || 0) < 1000)) return;
   A.hvAt = now;
@@ -1188,17 +1198,21 @@ function projectorTick(st, snap) {
 }
 
 // Numbers only: no pictures, no names. A file on this phone, shared only if the parent chooses to.
+// One Markdown file: the table for the README (SUBMISSION section 7), then the raw numbers as JSON.
 function exportReport() {
-  const d = healthData(), at = new Date();
+  const d = healthData(), at = new Date(), per = batteryPerHour(A.batt0, A.batt1);
   const rep = {
     app: 'Nazar', at: at.toISOString(), mode: A.mode, device: navigator.userAgent,
+    minutes: Math.round((performance.now() - A.startedAt) / 6000) / 10,
     tiles: Object.fromEntries(d.tiles.map(([k, val, sub]) => [k, sub ? `${val} (${sub})` : val])),
     models: d.models.map(([stage, on, median, p95]) => ({ stage, on, median, p95 })),
-    timingsMs: perf.summary(), benchmarkMs: A.bench.result, familyPhones: A.host?.count || 0, engine: A.engine?.stats ?? null,
+    timings: perf.summary(), tiers: A.tiers.summary(), battery: per == null ? null : { perHour: per, minutes: (A.batt1.at - A.batt0.at) / 60000 },
+    benchmarkMs: A.bench.result, familyPhones: A.host?.count || 0, stats: A.engine?.stats ?? null,
   };
+  const md = `${reportTable(rep)}\n\n\`\`\`json\n${JSON.stringify(rep, null, 2)}\n\`\`\`\n`;
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(rep, null, 2)], { type: 'application/json' }));
-  a.download = `nazar-health-${at.toISOString().slice(0, 16).replace(/[-:T]/g, '')}.json`;
+  a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
+  a.download = `nazar-session-${at.toISOString().slice(0, 16).replace(/[-:T]/g, '')}.md`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

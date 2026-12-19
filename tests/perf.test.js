@@ -61,3 +61,19 @@ test('the frame rate is measured from processed frames, and falls to 0 when they
   assert.ok(Math.abs(r.per(3000) - 10) < 0.01);
   assert.equal(r.per(7000), 0);
 });
+
+test('the session report: fps per tier, battery per hour, and a table with the measured values only', async () => {
+  const { Tiers, batteryPerHour, reportTable } = await import('../src/perf.js');
+  const t = new Tiers();
+  for (let i = 0; i <= 30; i++) t.frame('hazard', i * 1000 / 30);
+  for (let i = 1; i <= 10; i++) t.frame('idle', 1000 + i * 500);
+  const s = t.summary();
+  assert.ok(Math.abs(s.hazard.fps - 30) < 0.2 && Math.abs(s.idle.fps - 2) < 0.05, JSON.stringify(s));
+  assert.equal(batteryPerHour({ level: 0.9, at: 0 }, { level: 0.85, at: 30 * 60000 }), 10);
+  assert.equal(batteryPerHour({ level: 0.9, at: 0 }, { level: 0.89, at: 60000 }), null);
+  const md = reportTable({ at: '2026-12-19T06:00', device: 'Test', mode: 'sim', minutes: 30, timings: { speak: { median: 41, p95: 88, count: 200 } }, tiers: s, battery: null, stats: { voicePrompts: 3, notices: 5, voiceSupervised: 0 } });
+  assert.match(md, /\| Decision to voice \| 41 ms median, 88 ms p95 \| 200 voice events/);
+  assert.match(md, /\| Battery \| Not measured \|/);
+  assert.match(md, /\| Voices \| 3, 6 per hour \|/);
+  assert.ok(!/·/.test(md));
+});

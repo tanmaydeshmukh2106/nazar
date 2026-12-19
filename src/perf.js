@@ -69,3 +69,46 @@ export class Rate {
     return n < 2 ? 0 : (n - 1) * 1000 / Math.max(1, this.t[n - 1] - this.t[0]);
   }
 }
+
+// Frames and time per governor tier (idle, present, hazard), for "fps per tier" in the session report. Each frame
+// counts with the wait before it, under the tier it was taken at (the tier set that wait). A gap over 2 s (a pause,
+// a hidden tab) counts as 2 s.
+export class Tiers {
+  constructor() { this.t = {}; this.at = null; }
+  frame(tier, now) {
+    if (this.at != null && now >= this.at) { const x = this.t[tier] ??= { frames: 0, ms: 0 }; x.frames++; x.ms += Math.min(now - this.at, 2000); }
+    this.at = now;
+  }
+  summary() {
+    const out = {};
+    for (const [k, x] of Object.entries(this.t)) out[k] = { frames: x.frames, secs: Math.round(x.ms / 100) / 10, fps: x.ms > 0 ? Math.round(x.frames / (x.ms / 1000) * 10) / 10 : 0 };
+    return out;
+  }
+}
+
+// Battery use from two readings { level (0 to 1), at (ms) } while not charging: % per hour, or null if too short.
+export function batteryPerHour(a, b) {
+  if (!a || !b || b.at - a.at < 10 * 60000) return null;
+  return Math.round((a.level - b.level) * 100 / ((b.at - a.at) / 3600000) * 10) / 10;
+}
+
+const ms = s => (s ? `${s.median < 10 ? s.median.toFixed(1) : Math.round(s.median)} ms median, ${s.p95 < 10 ? s.p95.toFixed(1) : Math.round(s.p95)} ms p95` : 'Not measured');
+// The session report as a Markdown table for the README (SUBMISSION section 7). r: { at, device, mode, minutes,
+// timings (Perf.summary), tiers (Tiers.summary), battery: { perHour, minutes } | null, stats (engine stats) }.
+export function reportTable(r) {
+  const t = r.timings || {}, st = r.stats || {}, hours = r.minutes / 60;
+  const tiers = ['hazard', 'present', 'idle'].filter(k => r.tiers?.[k]?.secs > 0).map(k => `${k} ${r.tiers[k].fps} fps`).join(', ');
+  const rows = [
+    ['Decision to voice', ms(t.speak), `${t.speak?.count || 0} voice events, timing marks in the app`],
+    ['Frame to voice', ms(t.voice), 'From the start of the frame that raised the alert'],
+    ['Frame to decision', ms(t.decide), 'Pose, tracking and risk for that frame'],
+    ['Pose model', ms(t.pose), `${t.pose?.count || 0} frames`],
+    ['Tracking and risk', ms(t.track && t.risk ? { median: t.track.median + t.risk.median, p95: t.track.p95 + t.risk.p95 } : null), 'Per frame, on the CPU'],
+    ['Frame rate by tier', tiers || 'Not measured', `${Math.round(r.minutes)} min session`],
+    ['Battery', r.battery ? `${r.battery.perHour} % per hour` : 'Not measured', r.battery ? `Not charging, ${Math.round(r.battery.minutes)} min` : 'Needs 10 min unplugged'],
+    ['Voices', `${st.voicePrompts || 0}${hours >= 0.1 ? `, ${Math.round((st.voicePrompts || 0) / hours * 10) / 10} per hour` : ''}`, `${st.notices || 0} notices in the same time`],
+    ['Voice with an adult in reach', String(st.voiceSupervised || 0), 'Target 0'],
+  ];
+  return [`Nazar session report, ${r.at}, ${r.mode === 'sim' ? 'demo room' : 'camera'}`, '', `Device: ${r.device}`, '',
+    '| Measure | Result | How |', '|---|---|---|', ...rows.map(x => `| ${x.join(' | ')} |`)].join('\n');
+}
