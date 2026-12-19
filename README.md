@@ -39,7 +39,7 @@ A day with Nazar for Aaru, a crawling toddler, and the family:
 
 1. **Set up once.** The spare phone goes on a shelf facing the room. The parent taps each danger to outline it (the room scan suggests stoves, sinks and knives), shows each door, gate or window once open and once closed, and walks across the room so Nazar can measure the floor. An A4 sheet on the floor works too.
 2. **Quiet while an adult is close.** Nazar follows every person on a floor map in metres. While Mum can step in, it stays silent, even next to the stove.
-3. **The phone first.** When Aaru heads alone for the open balcony door, Mum's phone gets an alert while Aaru is still more than a metre away.
+3. **The phone first.** When Aaru heads alone for the open balcony door, Mum's phone gets an alert while Aaru is still on the way.
 4. **Then the voice in the room.** If Aaru keeps going, the guardian phone calls "Aaru, ruko!" in Hindi or English, or in the parent's own recorded voice, then plays a rhyme, and every family phone rings. "I'm going" on any phone tells the others. An alert nobody answers escalates after 15 seconds.
 5. **When something has happened.** A fall followed by stillness raises an SOS on every family phone, with Call 112 and first-aid steps on screen. A child who goes out of the main door and is not seen again alerts every phone 10 seconds after the last sighting. Nap mode keeps the voice off while Aaru sleeps and tells the family when Aaru wakes and gets down.
 6. **Afterwards.** Each alert is kept as a stick-figure replay with the reason Nazar acted. The Insights tab sums up the near misses and suggests stricter rules for hotspots, which change nothing without a parent's yes.
