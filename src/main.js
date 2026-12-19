@@ -1054,7 +1054,9 @@ function draw() {
     if (A.mode === 'sim') D.drawCalib(ctx, vp, [], A.floor);
     D.drawFloorAids(ctx, vp, A.floor, A.snap);
   }
-  if (A.snap) D.drawPeople(ctx, vp, A.tracker.tracks, childName(), A.mode === 'sim' && !!A.room3d);
+  // Live people are not drawn over a still picture in setup: they would not line up with it, and the moving figure
+  // over a still frame looks like a frozen camera.
+  if (A.snap && !(inSetup && setup.frozen)) D.drawPeople(ctx, vp, A.tracker.tracks, childName(), A.mode === 'sim' && !!A.room3d);
 }
 
 function toNorm(e, clampIt) {

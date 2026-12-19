@@ -103,6 +103,7 @@ export class HazardStep {
     return `${msg ? `<p class="note ${this.msgBad ? 'bad' : ''}" role="status">${esc(msg)}</p>` : ''}
       ${this.proposals.length ? `<ul class="zlist">${this.proposals.map((p, i) => `<li><span>${i + 1}. ${esc(HAZARDS[p.kind].label)}? <span class="muted sm">(${esc(p.label)}, ${Math.round(p.score * 100)} %)</span></span><button data-add="${i}">Add</button></li>`).join('')}</ul>` : ''}
       <ul class="zlist">${H.zones().map(item).join('') || '<li class="muted">No dangers marked yet.</li>'}</ul>
+      ${this.frozen ? '<p class="muted sm">This is a still picture of the room, so each tap lands where you meant. Take it with nobody in front of the camera.</p>' : ''}
       <div class="row">${this.frozen ? '<button class="btn sm" id="hzNew">New picture</button>' : ''}<button class="btn sm" id="hzScan">Scan the room</button></div>`;
   }
 
