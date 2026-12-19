@@ -101,6 +101,8 @@ function route() {
 let lab = null;
 window.addEventListener('hashchange', route);
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { voice.unlock(); location.hash = b.dataset.go; }));
+// In-page links on the landing page scroll; changing the hash would send them through the router.
+$$('[data-to]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); $('#' + a.dataset.to)?.scrollIntoView({ behavior: 'smooth' }); }));
 // Chrome plays sound only after a tap on the page; the first tap anywhere unlocks it.
 for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { if (!voice.ready) voice.unlock(); }, true);
 $('#monBack').onclick = () => { location.hash = '#/'; };

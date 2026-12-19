@@ -1,5 +1,5 @@
 // The static and third-party resources that can safely be cached by the worker.
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 export const SHELL = Object.freeze([
   './',
@@ -10,6 +10,9 @@ export const SHELL = Object.freeze([
   'icons/icon-512.png',
   'icons/maskable-512.png',
   'icons/apple-touch-180.png',
+  'img/demo-room.webp',
+  'img/family-phone.webp',
+  'img/room-phone.webp',
   'src/advisor.js',
   'src/alone.js',
   'src/calib/walk.js',

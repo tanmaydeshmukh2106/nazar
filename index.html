@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#0B0C0E">
 <meta name="description" content="Nazar turns a spare Android phone into a guardian for one room. It stops a toddler before danger, and stays quiet while an adult can step in. No video ever goes to a server.">
 <title>Nazar: stops toddlers before danger</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Nazar: stops toddlers before danger">
+<meta property="og:description" content="A spare Android phone that steps in before a toddler reaches danger, and stays quiet while an adult can. No video ever goes to a server.">
+<meta property="og:image" content="https://tanmaydeshmukh2106.github.io/nazar/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0C0E'/%3E%3Cpath d='M8 32c6-10 14-16 24-16s18 6 24 16c-6 10-14 16-24 16S14 42 8 32z' fill='none' stroke='%23ECEEF0' stroke-width='5' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23ECEEF0'/%3E%3C/svg%3E">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-180.png">
@@ -20,53 +25,80 @@
 <section id="landing" class="screen">
   <header class="top">
     <a class="brand" href="#/"><span class="logo" aria-hidden="true"></span>Nazar</a>
-    <nav class="top-r" aria-label="About"><span class="tag">Prototype, iQOO Builders Cup</span><a class="top-link" href="https://github.com/tanmaydeshmukh2106/nazar" target="_blank" rel="noopener">Code</a></nav>
+    <nav class="top-r" aria-label="Sections">
+      <a class="top-link" href="#how" data-to="how">How it works</a>
+      <a class="top-link" href="#privacy" data-to="privacy">Privacy</a>
+      <a class="top-link" href="https://github.com/tanmaydeshmukh2106/nazar" target="_blank" rel="noopener">Code</a>
+    </nav>
   </header>
   <main class="land">
     <section class="hero">
       <h1>Stops toddlers before danger. <span>And stays quiet while you are close enough to step in.</span></h1>
-      <p class="lead">Nazar turns a spare Android phone into a guardian for one room. It sees a toddler heading for the balcony door, the stove, the stairs or water, checks whether an adult can get there first, and if nobody can, calls the child back in your voice. No video ever goes to a server.</p>
+      <p class="lead">Nazar turns a spare Android phone into a guardian for one room. When a toddler heads for the balcony door, the stove, the stairs or water, and no adult can get there first, it calls the child back in your voice.</p>
       <div class="cta">
         <button class="btn primary lg" data-go="#/sim">Try the demo room</button>
-        <button class="btn" id="installApp" type="button" hidden>Install the app</button>
+        <button class="btn lg" id="installApp" type="button" hidden>Install the app</button>
         <a class="cta-link" href="#/guard">Guard a room with this phone</a>
+      </div>
+      <p class="cta-note">The demo room runs in this browser: a furnished living room, a simulated toddler and the real risk engine. No camera needed.</p>
+    </section>
+
+    <figure class="shot">
+      <img src="img/demo-room.webp" width="1760" height="1108" fetchpriority="high" alt="The demo room: Aaru crawls toward the open balcony door, the room shows Aaru, ruko!, and Mum’s phone shows why.">
+      <figcaption>The demo room. Mum’s phone hears first, then the voice calls Aaru back before the balcony door.</figcaption>
+    </figure>
+
+    <section class="sec" id="how">
+      <h2>How it decides</h2>
+      <p class="sec-lead">On the phone, several times a second. Models report what they see; fixed rules decide.</p>
+      <ol class="steps4">
+        <li><b>Sees</b><span>The body pose of everyone in view.</span></li>
+        <li><b>Predicts</b><span>Where the child will be in the next 3 seconds, on a floor measured in metres.</span></li>
+        <li><b>Checks</b><span>Whether an adult can get there first, and whether they may be distracted.</span></li>
+        <li><b>Acts</b><span>Alerts the family phones first, then calls the child back in your voice.</span></li>
+      </ol>
+      <p class="formula"><b>R = S &times; P &times; A &times; G</b><span>How bad the hazard is, how soon the child could reach it, whether the child can get at it, and whether an adult can step in first. A phone alert at 0.30, the voice at 0.60.</span></p>
+    </section>
+
+    <section class="sec lp-phones">
+      <div class="lp-phones-text">
+        <h2>One phone guards the room. The family knows why.</h2>
+        <p>The room phone calls the child back and shows anyone nearby what it saw. Each family phone gets the same alert with the reason, and &ldquo;I&rsquo;m going&rdquo; tells the others someone is on the way.</p>
         <a class="cta-link" href="#/family">Join as a family phone</a>
       </div>
-      <p class="cta-note">The demo room needs no camera: a furnished living room, a simulated toddler and the real risk engine deciding every alert.</p>
+      <figure class="lp-phone"><img src="img/room-phone.webp" width="540" height="1198" alt="The room phone as Nazar speaks: Ruko!, the balcony door, and the reason."><figcaption>Room phone</figcaption></figure>
+      <figure class="lp-phone"><img src="img/family-phone.webp" width="540" height="1198" alt="A family phone alert: Nazar spoke to Aaru, the reason, a floor map and I’m going."><figcaption>Family phone</figcaption></figure>
     </section>
 
-    <dl class="lstats">
-      <div><dt>Video sent to any server</dt><dd>0 frames</dd></div>
-    </dl>
-
-    <section class="block">
-      <h2>How it decides</h2>
-      <ol class="steps4">
-        <li><b>Sees</b><span>Body pose of everyone in view, on the phone.</span></li>
-        <li><b>Predicts</b><span>Where the child will be in the next 3 seconds, on a floor measured in metres.</span></li>
-        <li><b>Checks</b><span>Whether an adult can get there first, and whether they are distracted.</span></li>
-        <li><b>Acts</b><span>Calls the child back in your voice, then tells the family phones.</span></li>
-      </ol>
+    <section class="sec" id="demo">
+      <h2>See it decide</h2>
+      <p class="sec-lead">Each scenario opens in the demo room. Turn the sound on and press Start.</p>
+      <ul class="scen">
+        <li><a href="#/sim/balcony-open">Alone at the open balcony door</a><span>A phone alert first, then the voice before the door. The risk card works out R every frame.</span></li>
+        <li><a href="#/sim/balcony-closed">The same walk, door closed</a><span>No alert: a closed door counts for a tenth.</span></li>
+        <li><a href="#/sim/bucket-mum">Mum within reach</a><span>Mum can get there first, so G drops to 0.15 and Nazar stays silent.</span></li>
+        <li><a href="#/sim/doorbell">The doorbell rings</a><span>Mum is near but may be distracted, so Nazar speaks at the stove.</span></li>
+        <li><a href="#/sim/window-chair">Climbing a chair by the window</a><span>Climbing next to a window: the voice at once.</span></li>
+        <li><a href="#/sim/fall">A fall from a chair</a><span>A thud, then no movement: SOS to every family phone, with the reason.</span></li>
+        <li><a href="#/sim/nap">Nap on the sofa</a><span>The voice stays off while Aaru sleeps. Phones hear when Aaru wakes and nears the edge.</span></li>
+      </ul>
+      <p class="sec-note">To see the family side, open this page in a second tab or on a phone, choose &ldquo;Join as a family phone&rdquo; and enter the code from Projector in the demo room.</p>
     </section>
 
-    <section class="block">
-      <h2>Verify it in two minutes</h2>
-      <table class="verify">
-        <thead><tr><th scope="col">In the demo room</th><th scope="col">What you should see</th></tr></thead>
-        <tbody>
-          <tr><td>Press Start on <i>Alone at the open balcony door</i></td><td>The risk card works out R = S &times; P &times; A &times; G every frame. A phone alert comes first, then the voice calls Aaru back before the door.</td></tr>
-          <tr><td><i>The same walk, door closed</i></td><td>The same path, no alert: a closed door counts for a tenth.</td></tr>
-          <tr><td><i>Mum within reach</i></td><td>Mum can get there first, so G drops to 0.15 and Nazar stays silent.</td></tr>
-          <tr><td><i>The doorbell rings</i></td><td>Mum is near but may be distracted, so Nazar speaks at the stove.</td></tr>
-          <tr><td><i>A fall from a chair</i></td><td>A fall, then no movement: SOS to every family phone, with the reason.</td></tr>
-          <tr><td>Open this page in a second tab, join as a family phone with the code</td><td>Alerts arrive there. Tap &ldquo;I&rsquo;m going&rdquo; and the guardian shows who is on the way.</td></tr>
-        </tbody>
-      </table>
+    <section class="sec" id="privacy">
+      <h2>No video ever goes to a server.</h2>
+      <div class="cols3">
+        <p><b>On the phone</b>Pose, objects and sounds are worked out on the room phone itself.</p>
+        <p><b>Off until you turn it on</b>Live view and event clips are off by default, and go only from phone to phone.</p>
+        <p><b>No account</b>A family phone joins with a code, not a sign-up. Recorded voices stay on the phone.</p>
+      </div>
     </section>
   </main>
   <footer class="foot">
-    <span>On the phone. No account. No video ever goes to a server.</span><span>v0.2.0</span><a href="https://github.com/tanmaydeshmukh2106/nazar" target="_blank" rel="noopener">Code</a>
-    <small>Pose, object and sound models: Google MediaPipe (Apache 2.0).</small>
+    <span class="brand"><span class="logo sm" aria-hidden="true"></span>Nazar</span>
+    <span>A prototype by team lmaoxd for the iQOO Builders Cup 2026.</span>
+    <a href="https://github.com/tanmaydeshmukh2106/nazar" target="_blank" rel="noopener">Code</a>
+    <small>Pose, object and sound models: Google MediaPipe (Apache 2.0). Version 0.2.0.</small>
   </footer>
 </section>
 
