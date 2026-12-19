@@ -170,3 +170,21 @@ test('nothing fires with nobody in the room', () => {
   assert.equal(events.length, 0);
   assert.equal(eng.step(now + DT, []).status.level, 'idle');
 });
+
+test('"It\'s fine" from a family phone stops the escalation and keeps phones quiet about that hazard for 2 minutes', () => {
+  const b = setup();
+  let now = 0, snap = null;
+  const linger = s => { for (let i = 0; i < 30 * s; i++) { now += DT; snap = b.eng.step(now, [track(1, 'child', 0, 4.4)]); } };
+  linger(3);
+  const start = b.events.find(e => e.type === 'start');
+  start.s.eventId = 'ev1';
+  assert.equal(b.eng.fine('Dadi', now, 'nope'), null);
+  const z = b.eng.fine('Dadi', now, 'ev1');
+  assert.equal(z.id, 'door');
+  linger(15);
+  assert.equal(b.events.filter(e => e.type === 'escalate').length, 0);
+  assert.equal(b.eng.quiet('door', now), true);
+  if (!(b.eng.state('door').voiceAt > b.eng.state('door').fineAt)) assert.match(snap.status.title, /^Dadi checked: it’s fine$/);
+  assert.equal(snap.status.hi[0], 'Dadi ने देखा: सब ठीक है');
+  assert.equal(b.eng.quiet('door', now + 2 * 60 * 1000), false);
+});

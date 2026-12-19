@@ -4,11 +4,13 @@ import { CFG, HAZARDS, DISTRACTION_CAUSE } from './config.js';
 import { Posture, stageFor, heightForAge, placeLifted } from './posture.js';
 import { Supervision } from './supervision.js';
 import { whyOf, sentence, theName } from './explain.js';
+import { STATUS_HI } from './i18n.js';
 import { ExitWatch } from './exitwatch.js';
 import { Nap } from './nap.js';
 import { FallWatch } from './fall.js';
 import { AloneWatch } from './alone.js';
 
+const FINE_MS = 2 * 60 * 1000;   // phones stay quiet about a hazard after "It's fine"
 const SOS_WHY = { thud: 'A thud, then no movement', fall: 'A fall, then no movement', both: 'A thud and a fall, then no movement' };
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
@@ -24,6 +26,7 @@ function nearestOnSeg(p, a, b) {
 function fresh() {
   return {
     state: 'watch', overVoice: 0, aboveSince: null, activeSince: null, pendingEnd: null, escalated: false, acked: null,
+    fineUntil: -Infinity, fineBy: null, fineAt: null,
     voiceTimes: [], eventId: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false,
     S: 0, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0,
     contact: false, supervised: false, supReason: '', seg: null, near: null, climbNear: false, escMs: null,
@@ -250,7 +253,7 @@ export class Engine {
       }
     }
     if (s.climbNear) s.escMs = Math.min(s.escMs ?? L.escalateMs, CFG.climb.escalateMs);
-    if (next !== 'watch' && !s.acked && !s.escalated && s.activeSince != null && now - s.activeSince >= (s.escMs ?? L.escalateMs)) {
+    if (next !== 'watch' && !s.acked && !(s.fineUntil > now) && !s.escalated && s.activeSince != null && now - s.activeSince >= (s.escMs ?? L.escalateMs)) {
       s.escalated = true;
       this.emit({ type: 'escalate', zone: z, s, label, now, afterS: Math.round((s.escMs ?? L.escalateMs) / 1000) });
     }
@@ -363,6 +366,17 @@ export class Engine {
     }
   }
 
+  // "It's fine" from a family phone that looked (FEATURES C9): the alert's hazard stays quiet on phones for 2 minutes
+  // and does not escalate. The voice in the room stays armed. Returns the hazard, or null if the event is not one.
+  fine(by, now, eventId) {
+    for (const z of this.zones) {
+      const s = this.zs.get(z.id);
+      if (s && eventId && s.eventId === eventId) { s.acked ||= by; Object.assign(s, { fineUntil: now + FINE_MS, fineBy: by, fineAt: now }); return z; }
+    }
+    return null;
+  }
+  quiet(zoneId, now) { return this.zs.get(zoneId)?.fineUntil > now; }
+
   acknowledge(by, now) {
     let any = false;
     for (const s of this.zs.values()) if ((s.state !== 'watch' || s.pendingEnd != null) && !s.acked) { s.acked = by; any = true; }
@@ -400,38 +414,58 @@ export class Engine {
   }
 
   _status(now, child, adults, top, nearD, shadow, waterLive, people, posture) {
+    const st = this._statusEn(now, child, adults, top, nearD, shadow, waterLive, people, posture);
+    st.hi = st.hi ? STATUS_HI[st.hi[0]]({ name: this.profile.name, ...st.hi[1] }) : null;
+    return st;
+  }
+
+  // The status in English, with st.hi = [key, vars] for STATUS_HI (i18n.js).
+  _statusEn(now, child, adults, top, nearD, shadow, waterLive, people, posture) {
     const name = this.profile.name || 'Your child';
-    if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `${SOS_WHY[this.snd.sosCause] || SOS_WHY.thud} from ${name}. Every family phone alerted.` };
+    if (now - this.snd.sosAt < 15000) return { level: 'sos', title: 'SOS: possible fall', detail: `${SOS_WHY[this.snd.sosCause] || SOS_WHY.thud} from ${name}. Every family phone alerted.`, hi: ['sos', { cause: this.snd.sosCause }] };
     if (this.nap.voiceOff && child) {
-      const bed = this.zones.find(z => z.kind === 'bed'), where = theName(bed ? labelOf(bed) : 'Bed');
-      if (this.nap.phase === 'edge' && now - this.nap.edgeAt < 10000) return { level: 'notice', title: `Near the edge of ${where}`, detail: `${name} is up at the edge. Phones at home alerted; the voice stays off.`, zoneId: bed?.id };
-      if (this.nap.phase !== 'asleep') return { level: 'watch', title: `${name} is waking up`, detail: `Nap mode. Phones at home were told. The voice stays off until ${name} is off ${where}.` };
-      return { level: 'calm', title: `${name} is asleep`, detail: `Nap mode, ${this.nap.minutes(now)} min. The voice is off so it does not wake ${name}.` };
+      const bed = this.zones.find(z => z.kind === 'bed'), where = theName(bed ? labelOf(bed) : 'Bed'), b = { kind: 'bed', label: bed ? labelOf(bed) : 'Bed' };
+      if (this.nap.phase === 'edge' && now - this.nap.edgeAt < 10000) return { level: 'notice', title: `Near the edge of ${where}`, detail: `${name} is up at the edge. Phones at home alerted; the voice stays off.`, zoneId: bed?.id, hi: ['napEdge', b] };
+      if (this.nap.phase !== 'asleep') return { level: 'watch', title: `${name} is waking up`, detail: `Nap mode. Phones at home were told. The voice stays off until ${name} is off ${where}.`, hi: ['napWaking', b] };
+      return { level: 'calm', title: `${name} is asleep`, detail: `Nap mode, ${this.nap.minutes(now)} min. The voice is off so it does not wake ${name}.`, hi: ['asleep', { min: this.nap.minutes(now) }] };
     }
     const gone = this.exits.goneS(now);
-    if (gone != null) return { level: 'escalate', title: `${name} may have gone out`, detail: `Last seen at the open ${theName(this.exits.gone.exit.label).replace(/^the /, '')} ${gone} s ago. Every family phone alerted.`, zoneId: this.exits.gone.exit.id };
+    if (gone != null) return { level: 'escalate', title: `${name} may have gone out`, detail: `Last seen at the open ${theName(this.exits.gone.exit.label).replace(/^the /, '')} ${gone} s ago. Every family phone alerted.`, zoneId: this.exits.gone.exit.id, hi: ['gone', { kind: this.exits.gone.exit.kind, label: this.exits.gone.exit.label, goneS: gone }] };
     const esc = this.zones.find(z => { const s = this.zs.get(z.id); return s && s.escalated && s.state !== 'watch'; });
-    if (esc) return { level: 'escalate', title: `No answer: ${labelOf(esc)}`, detail: `Nobody answered for ${Math.round((this.zs.get(esc.id).escMs ?? CFG.ladder.escalateMs) / 1000)} s. Every family phone is ringing.`, zoneId: esc.id };
+    if (esc) {
+      const escS = Math.round((this.zs.get(esc.id).escMs ?? CFG.ladder.escalateMs) / 1000);
+      return { level: 'escalate', title: `No answer: ${labelOf(esc)}`, detail: `Nobody answered for ${escS} s. Every family phone is ringing.`, zoneId: esc.id, hi: ['noAnswer', { kind: esc.kind, label: labelOf(esc), escS }] };
+    }
+    // Quiet after "It's fine", until the voice speaks again.
+    if (top && top.s.state !== 'watch' && top.s.fineUntil > now && !(top.s.voiceAt > top.s.fineAt)) {
+      const leftS = Math.ceil((top.s.fineUntil - now) / 1000);
+      return { level: 'watch', title: `${top.s.fineBy} checked: it’s fine`, detail: `Phones stay quiet about ${theName(labelOf(top.z))} for ${leftS} s. The voice in the room stays on.`, zoneId: top.z.id,
+        hi: ['fine', { kind: top.z.kind, label: labelOf(top.z), by: top.s.fineBy, leftS }] };
+    }
     if (top && top.s.state === 'voice') return {
       level: 'voice', title: `${name}, ruko!`, zoneId: top.z.id,
       detail: `${sentence(top.s.why, name)} ${top.s.skipped ? 'Voice limit reached here, so only phones were alerted.' : 'Voice playing in the room.'}${top.s.acked ? ` ${top.s.acked} is going.` : ' Every family phone alerted.'}`,
+      hi: ['voice', { why: top.s.why, skipped: !!top.s.skipped, acked: top.s.acked || '' }],
     };
     if (top && top.s.state === 'notice') return {
       level: 'notice', title: `${top.s.climbNear ? 'Climbing next to' : top.s.vToward > 0.05 ? 'Heading to' : 'Near'} ${theName(labelOf(top.z))}`, zoneId: top.z.id,
       detail: `${sentence(top.s.why, name)} ${top.s.acked ? `${top.s.acked} is going.` : 'Nearest family phone alerted.'}`,
+      hi: ['notice', { kind: top.z.kind, label: labelOf(top.z), climb: !!top.s.climbNear, toward: top.s.vToward > 0.05, why: top.s.why, acked: top.s.acked || '' }],
     };
     if (posture === 'climb') return nearD <= CFG.reach.adultReachM
-      ? { level: 'calm', title: 'Adult in reach', detail: `${name} is climbing, and an adult can step in. Staying silent.` }
-      : { level: 'notice', title: `${name} is climbing`, detail: 'Not next to a window, balcony door or stairs. Nearest family phone alerted.' };
-    if (waterLive && child && !(nearD <= CFG.reach.adultReachM)) return { level: 'notice', title: 'Running water heard', detail: `${name} is in the room with no adult in reach.` };
-    if (shadow) return { level: 'calm', title: 'Adult in reach', detail: `${name} is close to a hazard, but an adult can step in. Staying silent.` };
-    if (child && this.sup.distracted(now)) return { level: 'watch', title: 'Watching more closely', detail: `${this.sup.cause} heard. Watching more closely for ${this.sup.leftS(now)} s.` };
+      ? { level: 'calm', title: 'Adult in reach', detail: `${name} is climbing, and an adult can step in. Staying silent.`, hi: ['climbAdult', {}] }
+      : { level: 'notice', title: `${name} is climbing`, detail: 'Not next to a window, balcony door or stairs. Nearest family phone alerted.', hi: ['climb', {}] };
+    if (waterLive && child && !(nearD <= CFG.reach.adultReachM)) return { level: 'notice', title: 'Running water heard', detail: `${name} is in the room with no adult in reach.`, hi: ['water', {}] };
+    if (shadow) return { level: 'calm', title: 'Adult in reach', detail: `${name} is close to a hazard, but an adult can step in. Staying silent.`, hi: ['shadow', {}] };
+    if (child && this.sup.distracted(now)) return { level: 'watch', title: 'Watching more closely', detail: `${this.sup.cause} heard. Watching more closely for ${this.sup.leftS(now)} s.`, hi: ['distracted', { cause: this.sup.cause, leftS: this.sup.leftS(now) }] };
     if (child) {
       const withAdult = nearD <= CFG.reach.adultReachM;
-      return { level: 'watch', title: 'Watching', detail: withAdult ? `${name} is with an adult.` : now < this.sup.hereUntil ? `An adult said they are here. ${name} is in view.` : adults.length && isFinite(nearD) ? `${name} is in view. Nearest adult ${nearD.toFixed(1)} m away.` : `${name} is in view, with no adult nearby.` };
+      const here = now < this.sup.hereUntil, far = adults.length && isFinite(nearD) ? nearD.toFixed(1) : null;
+      return { level: 'watch', title: 'Watching', detail: withAdult ? `${name} is with an adult.` : here ? `An adult said they are here. ${name} is in view.` : far ? `${name} is in view. Nearest adult ${far} m away.` : `${name} is in view, with no adult nearby.`,
+        hi: ['watching', { withAdult, here, nearD: far }] };
     }
-    if (people) return { level: 'watch', title: 'Watching', detail: 'Looking for the child among the people in view.' };
-    return { level: 'idle', title: 'Watching', detail: 'The room is empty.' };
+    if (people) return { level: 'watch', title: 'Watching', detail: 'Looking for the child among the people in view.', hi: ['looking', {}] };
+    return { level: 'idle', title: 'Watching', detail: 'The room is empty.', hi: ['empty', {}] };
   }
 }
 
