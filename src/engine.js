@@ -10,6 +10,7 @@ import { Nap } from './nap.js';
 import { FallWatch } from './fall.js';
 import { AloneWatch } from './alone.js';
 
+const FINE_MS = 2 * 60 * 1000;   // phones stay quiet about a hazard after "It's fine"
 const SOS_WHY = { thud: 'A thud, then no movement', fall: 'A fall, then no movement', both: 'A thud and a fall, then no movement' };
 
 const RANK = { watch: 0, notice: 1, voice: 2 };
@@ -25,6 +26,7 @@ function nearestOnSeg(p, a, b) {
 function fresh() {
   return {
     state: 'watch', overVoice: 0, aboveSince: null, activeSince: null, pendingEnd: null, escalated: false, acked: null,
+    fineUntil: -Infinity, fineBy: null, fineAt: null,
     voiceTimes: [], eventId: null, voiced: false, voiceAt: null, dAtVoice: null, turnedBack: false, skipped: false,
     S: 0, P: 0, A: 0, G: 1, R: 0, Rraw: 0, dFloor: Infinity, dEff: Infinity, eta: Infinity, vToward: 0,
     contact: false, supervised: false, supReason: '', seg: null, near: null, climbNear: false, escMs: null,
@@ -251,7 +253,7 @@ export class Engine {
       }
     }
     if (s.climbNear) s.escMs = Math.min(s.escMs ?? L.escalateMs, CFG.climb.escalateMs);
-    if (next !== 'watch' && !s.acked && !s.escalated && s.activeSince != null && now - s.activeSince >= (s.escMs ?? L.escalateMs)) {
+    if (next !== 'watch' && !s.acked && !(s.fineUntil > now) && !s.escalated && s.activeSince != null && now - s.activeSince >= (s.escMs ?? L.escalateMs)) {
       s.escalated = true;
       this.emit({ type: 'escalate', zone: z, s, label, now, afterS: Math.round((s.escMs ?? L.escalateMs) / 1000) });
     }
@@ -364,6 +366,17 @@ export class Engine {
     }
   }
 
+  // "It's fine" from a family phone that looked (FEATURES C9): the alert's hazard stays quiet on phones for 2 minutes
+  // and does not escalate. The voice in the room stays armed. Returns the hazard, or null if the event is not one.
+  fine(by, now, eventId) {
+    for (const z of this.zones) {
+      const s = this.zs.get(z.id);
+      if (s && eventId && s.eventId === eventId) { s.acked ||= by; Object.assign(s, { fineUntil: now + FINE_MS, fineBy: by, fineAt: now }); return z; }
+    }
+    return null;
+  }
+  quiet(zoneId, now) { return this.zs.get(zoneId)?.fineUntil > now; }
+
   acknowledge(by, now) {
     let any = false;
     for (const s of this.zs.values()) if ((s.state !== 'watch' || s.pendingEnd != null) && !s.acked) { s.acked = by; any = true; }
@@ -422,6 +435,12 @@ export class Engine {
     if (esc) {
       const escS = Math.round((this.zs.get(esc.id).escMs ?? CFG.ladder.escalateMs) / 1000);
       return { level: 'escalate', title: `No answer: ${labelOf(esc)}`, detail: `Nobody answered for ${escS} s. Every family phone is ringing.`, zoneId: esc.id, hi: ['noAnswer', { kind: esc.kind, label: labelOf(esc), escS }] };
+    }
+    // Quiet after "It's fine", until the voice speaks again.
+    if (top && top.s.state !== 'watch' && top.s.fineUntil > now && !(top.s.voiceAt > top.s.fineAt)) {
+      const leftS = Math.ceil((top.s.fineUntil - now) / 1000);
+      return { level: 'watch', title: `${top.s.fineBy} checked: it’s fine`, detail: `Phones stay quiet about ${theName(labelOf(top.z))} for ${leftS} s. The voice in the room stays on.`, zoneId: top.z.id,
+        hi: ['fine', { kind: top.z.kind, label: labelOf(top.z), by: top.s.fineBy, leftS }] };
     }
     if (top && top.s.state === 'voice') return {
       level: 'voice', title: `${name}, ruko!`, zoneId: top.z.id,

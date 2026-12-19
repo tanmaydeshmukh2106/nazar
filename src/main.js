@@ -221,7 +221,7 @@ function onEngine(a) {
       const ev = A.recorder.begin({ kind: 'zone', zoneId: a.zone.id, zoneKind: a.zone.kind, label: a.label, level: 'notice', aspect: A.aspect, why }, a.now, A.zones);
       a.s.eventId = ev.id;
       const title = `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`;
-      sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id, hi: hiA('start', { kind: a.zone.kind, label: a.label, climb: !!a.climb, toward: a.s.vToward > 0.05, why: a.s.why }) });
+      if (!A.engine.quiet(a.zone.id, a.now)) sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id, hi: hiA('start', { kind: a.zone.kind, label: a.label, climb: !!a.climb, toward: a.s.vToward > 0.05, why: a.s.why }) });
       A.today.mark(A.snap?.child?.floor, a.zone.kind);
       countNearMiss(fixStore().tally, a.zone.id, Date.now());
       if (A.mode === 'live') save();
@@ -234,7 +234,7 @@ function onEngine(a) {
       speakAlert(a.zone.id);
       flash('voice', `${name}, ruko!`, a.climb ? `Climbing next to ${the}` : `About to reach ${the}`);
       // Once someone said "I'm going", later steps of the event reach the phones without ringing them.
-      sendFamily({ v: 2, level: 'voice', title: `Nazar spoke to ${name}`, body: why, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked, hi: hiA('voice', { why: a.s.why }) });
+      if (!A.engine.quiet(a.zone.id, a.now)) sendFamily({ v: 2, level: 'voice', title: `Nazar spoke to ${name}`, body: why, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked, hi: hiA('voice', { why: a.s.why }) });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -243,7 +243,7 @@ function onEngine(a) {
       A.recorder.patch(a.s.eventId, { level: 'voice', skipped: true, why });
       flash('voice', `${name} at ${the}`, 'Voice limit reached here, so phones were alerted');
       voice.chime('voice');
-      sendFamily({ v: 2, level: 'voice', title: `${name} is at ${the}`, body: `${why} The voice limit for this hazard was reached, so only phones were alerted.`, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked, hi: hiA('skipped', { kind: a.zone.kind, label: a.label, why: a.s.why }) });
+      if (!A.engine.quiet(a.zone.id, a.now)) sendFamily({ v: 2, level: 'voice', title: `${name} is at ${the}`, body: `${why} The voice limit for this hazard was reached, so only phones were alerted.`, why: a.s.why, eventId: a.s.eventId, ring: !a.s.acked, hi: hiA('skipped', { kind: a.zone.kind, label: a.label, why: a.s.why }) });
       A.sim?.notify('voice', a.zone.kind);
       break;
     }
@@ -294,7 +294,7 @@ function onEngine(a) {
       const how = { fall: 'saw a fall', both: 'heard a thud and saw a fall' }[a.cause] || 'heard a thud';
       flash('sos', 'SOS', `${{ fall: 'A fall', both: 'A thud and a fall' }[a.cause] || 'A thud'}, then no movement from ${name}`);
       voice.chime('sos');
-      sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: `The guardian ${how}, then saw no movement.`, eventId: ev.id, hi: hiA('sos', { cause: a.cause }) });
+      sendFamily({ level: 'sos', title: `SOS: check on ${name}`, body: `The guardian ${how}, then saw no movement.`, eventId: ev.id, fine: false, hi: hiA('sos', { cause: a.cause }) });
       break;
     }
     case 'sound': {
@@ -315,7 +315,7 @@ function onEngine(a) {
       A.capture?.start(ev.id, a.now, { title: `${name} may have gone out`, level: 'escalate' }); A.capture?.end(ev.id, a.now);
       flash('escalate', `${name} may have gone out`, `Last seen at ${theName(a.label)}, open. Every family phone alerted.`);
       voice.chime('escalate');
-      sendFamily({ level: 'escalate', title: `${name} may have gone out of ${theName(a.label)}`, body: `Last seen at ${theName(a.label)}, which is open, then out of view for 10 s. Please check now.`, eventId: ev.id, hi: hiA('gone', { kind: a.zone.kind, label: a.label }) });
+      sendFamily({ level: 'escalate', title: `${name} may have gone out of ${theName(a.label)}`, body: `Last seen at ${theName(a.label)}, which is open, then out of view for 10 s. Please check now.`, eventId: ev.id, fine: false, hi: hiA('gone', { kind: a.zone.kind, label: a.label }) });
       break;
     }
     case 'back-in-view': {
@@ -393,6 +393,18 @@ function speakAlert(zoneId) {
 // Every family alert also carries its Hindi text (i18n.js); each family phone shows the language its owner picked.
 const hiA = (k, v = {}) => ALERT_HI[k]({ name: childName(), ...v });
 
+// "It's fine" from a family phone that looked (FEATURES C9): every phone closes that alert, and a hazard alert keeps
+// the phones quiet about that hazard for 2 minutes. The voice in the room stays armed. SOS and "gone out" stay on.
+function fineFrom(by, eventId) {
+  const ev = eventId && A.recorder.get(eventId);
+  if (!ev || ev.kind === 'sos' || ev.kind === 'gone') return;
+  const z = A.engine.fine(by, clockNow(), eventId), label = z ? z.label || HAZARDS[z.kind].label : '';
+  A.recorder.patch(eventId, { fine: by });
+  sendFamily({ level: 'clear', eventId, title: `${by} checked: it’s fine`, body: z ? `Phones stay quiet about ${theName(label)} for 2 minutes. The voice in the room stays on.` : '',
+    hi: hiA(z ? 'fine' : 'fineOther', { by, kind: z?.kind, label }) }, true);
+  feed('ack', `${by} checked: it’s fine`);
+}
+
 function sendFamily(al, quiet = false) {
   al.at = Date.now();
   if (A.host?.count) A.host.sendAlert(al);
@@ -454,6 +466,7 @@ function ensureHost() {
     onLeave: c => feed('info', `${c.name}’s phone left`),
     onMessage: (m, c) => {
       if (m.type === 'ack') A.engine.acknowledge(m.by || c?.name || 'Family', clockNow());
+      else if (m.type === 'fine') fineFrom(m.by || c?.name || 'Family', m.eventId);
       else if (m.type === 'view-req') startView(c);
       else if (m.type === 'view-more') moreView(c);
       else if (m.type === 'view-end') stopView(c?.conn?.peer);

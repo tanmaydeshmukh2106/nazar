@@ -28,7 +28,10 @@ export class FamilyPhone {
     $('#faDismiss').onclick = () => this.hide();
     $('#famNap').querySelectorAll('[data-v]').forEach(b => { b.onclick = () => this.fc?.send({ type: 'nap', on: b.dataset.v === 'on' }); });
     $('#famWatch').onclick = () => this.fc?.send({ type: 'watching', on: !this.watchingMe });
-    $('#faSee').onclick = () => { this.hide(); this.see(); };
+    // From an alert, the live view keeps the alert so "It's fine" can answer it there.
+    $('#faSee').onclick = () => { const m = this.f?.active; this.hide(); this.see(this.canFine(m) ? m : null); };
+    $('#faFine').onclick = () => this.fine(this.f?.active);
+    $('#fvFine').onclick = () => { const m = this.f?.fineFrom; this.closeView(true); if (m) this.fine(m); };
     $('#famSee').onclick = () => this.see();
     $('#fvClose').onclick = () => this.closeView(true);
     $('#fvMore').onclick = () => { if (this.fc?.send({ type: 'view-more' })) $('#fvMore').hidden = true; };
@@ -81,6 +84,7 @@ export class FamilyPhone {
     const hi = this.lang === 'hi';
     document.querySelectorAll('#family [data-hi]').forEach(el => { el.dataset.en ??= el.textContent; el.textContent = hi ? FAM_HI[el.dataset.hi] : el.dataset.en; });
     document.querySelectorAll('#family [data-hi-ph]').forEach(el => { el.dataset.enPh ??= el.placeholder; el.placeholder = hi ? FAM_HI[el.dataset.hiPh] : el.dataset.enPh; });
+    for (const id of ['#faFine', '#fvFine']) $(id).dataset.holdLabel = hi ? FAM_HI.fineHold : 'Keep holding';
     const b = $('#famLang');
     b.textContent = hi ? 'English' : 'हिन्दी'; b.lang = hi ? 'en' : 'hi';
     $('#family').lang = hi ? 'hi' : 'en';
@@ -260,6 +264,7 @@ export class FamilyPhone {
     if (!still.hidden) paint(still, fr, '', this.lang === 'hi');   // at once: a phone in the background runs no animation frames
     $('#faGo').hidden = !act;
     $('#faHelp').hidden = !(act && m.level === 'sos');
+    $('#faFine').hidden = !(act && this.canFine(m));
     $('#faSee').hidden = !act || !f?.live;
     $('#faDismiss').hidden = false;
     $('#faDismiss').textContent = act ? this.tx('Dismiss', 'dismiss') : this.tx('OK', 'ok');
@@ -292,7 +297,27 @@ export class FamilyPhone {
     el.className = 'fam-alert l-ack';
     $('#faWord').textContent = this.tx('Going', 'goingWord'); $('#faAgo').textContent = '';
     $('#faTitle').textContent = this.tx('You’re going', 'goingTitle'); $('#faBody').textContent = this.tx('The other phones were told.', 'goingDone');
-    $('#faGo').hidden = true; $('#faDismiss').hidden = true; $('#faSee').hidden = true; $('#faHelp').hidden = true;
+    $('#faGo').hidden = true; $('#faDismiss').hidden = true; $('#faSee').hidden = true; $('#faHelp').hidden = true; $('#faFine').hidden = true;
+    f.doneT = setTimeout(() => this.hide(), 2500);
+  }
+
+  // "It's fine" (held for a second) after a look: the guardian closes this alert on every phone, and a hazard stays
+  // quiet on phones for 2 minutes. The voice in the room stays armed. Not for SOS or "gone out".
+  canFine(m) { return !!m?.eventId && m.level !== 'sos' && m.fine !== false; }
+  fine(m) {
+    const f = this.f;
+    if (!f || !this.canFine(m)) return;
+    if (!this.fc?.send({ type: 'fine', by: f.name, eventId: m.eventId })) {
+      this.add({ level: 'escalate', title: this.tx('Not sent', 'notSent'), body: this.tx('This phone has lost its link to the guardian, so the other phones may still be alerted.', 'notSentBody'), at: Date.now() });
+      return;
+    }
+    clearInterval(f.ringT); clearTimeout(f.doneT); f.active = null; f.fineFrom = null;
+    const el = $('#famAlert');
+    el.hidden = false; el.className = 'fam-alert l-ack';
+    $('#faWord').textContent = this.tx('Fine', 'fineWord'); $('#faAgo').textContent = '';
+    $('#faTitle').textContent = this.tx('You said it’s fine', 'fineTitle'); $('#faBody').textContent = this.tx('The other phones were told. The voice in the room stays on.', 'fineDone');
+    $('#faSnap').hidden = true;
+    for (const id of ['#faGo', '#faDismiss', '#faSee', '#faHelp', '#faFine']) $(id).hidden = true;
     f.doneT = setTimeout(() => this.hide(), 2500);
   }
 
@@ -336,7 +361,7 @@ export class FamilyPhone {
     f.recv = { eventId, frames: [], done: false };
     const al = f.alerts.find(a => a.eventId === eventId && alertUi(a.level));
     $('#fvCap').innerHTML = `${esc((al && this.al(al).title) || this.tx('Recording', 'recTitle'))}<small>${esc(this.tx('Snapshots from the guardian phone. Nothing is saved on this phone.', 'recNote'))}</small>`;
-    $('#famViewer').hidden = false; $('#fvVideo').hidden = true; $('#fvMore').hidden = true;
+    $('#famViewer').hidden = false; $('#fvVideo').hidden = true; $('#fvMore').hidden = true; $('#fvFine').hidden = true;
     $('#fvMsg').hidden = false; $('#fvMsg').textContent = this.tx('Getting the recording', 'recGetting'); $('#fvLeft').textContent = '';
     f.viewWait = setTimeout(() => { if (this.f === f && f.recv?.eventId === eventId && !f.recv.done) $('#fvMsg').textContent = this.tx('The guardian did not send it. It may be out of reach.', 'recNotSent'); }, 10000);
   }
@@ -372,9 +397,11 @@ export class FamilyPhone {
       : this.tx('No recording of this alert. Recordings may be off on the guardian, or it is still being saved.', 'recNone');
   }
   seeMsg(text) { const el = $('#famSeeMsg'); el.textContent = text; el.hidden = !text; }
-  see() {
+  see(from = null) {
     const f = this.f;
     if (!f?.live) return;
+    f.fineFrom = from;
+    $('#fvFine').hidden = !from;
     if (f.recv) this.closeView(false);
     this.seeMsg('');
     if (!this.fc?.send({ type: 'view-req' })) { this.seeMsg(this.tx('This phone has lost its link to the guardian.', 'recLost')); return; }

@@ -201,7 +201,7 @@ export function enhance(root = document) {
     };
     holdStates.set(button, state);
     activeHolds.add(state);
-    button.textContent = 'Keep holding';
+    button.textContent = button.dataset.holdLabel || 'Keep holding';
     button.style.setProperty('--hold-duration', `${metadata.duration}ms`);
     button.classList.remove('hold-return');
     button.classList.add('hold-active');
