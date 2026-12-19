@@ -33,6 +33,8 @@ import { HealthView } from './ui/healthview.js';
 import { ProjectorView } from './ui/projector.js';
 import { perf, Bench, Rate, Tiers, batteryPerHour, reportTable, uptimeText } from './perf.js';
 import { Today } from './today.js';
+import { countNearMiss, dayOf } from './fixes.js';
+import { renderFixes } from './ui/fixes.js';
 import { Capture, clearRecordings } from './capture.js';
 import { REC, storageLine, frameAt as snapAt } from './recordings.js';
 import { aloneFor, watching, watchLeft } from './alone.js';
@@ -70,7 +72,7 @@ const A = {
   snap: null, zones: [], aspect: 16 / 9, vp: { x: 0, y: 0, w: 1, h: 1 }, dpr: 1, cssW: 0, cssH: 0,
   tab: 'live', sensors: null, hostStarting: null,
   famFeed: [], simPhone: null, latency: null, frameStart: 0, timings: { pose: 0, track: 0, risk: 0 },
-  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), today: new Today(), batt0: null, batt1: null,
+  startedAt: 0, restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), today: new Today(), fix: { tally: {}, done: {} }, batt0: null, batt1: null,
   lastFrameSend: 0, lastHand: 0, handHits: 0, handAlertAt: -1e9, downgraded: false, wake: null, flashT: 0, evVersion: -1, simEnded: false,
 };
 const canvas = $('#view'), ctx = canvas.getContext('2d');
@@ -114,7 +116,7 @@ function initPipeline() {
   Object.assign(A, { famFeed: [], simPhone: null, snap: null, latency: null, simEnded: false, evVersion: -1, clock: 0, acc: 0, lastTick: 0,
     handHits: 0, downgraded: false, paused: false,
     lastFrameSend: -1e9, lastHand: -1e9, handAlertAt: -1e9, timings: { pose: 0, track: 0, risk: 0 },
-    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), today: new Today(), batt0: null, batt1: null });
+    startedAt: performance.now(), restarts: 0, holdUntil: 0, bench: new Bench(), rate: new Rate(), tiers: new Tiers(), today: new Today(), fix: { tally: {}, done: {} }, batt0: null, batt1: null });
   perf.clear();
 }
 
@@ -221,6 +223,8 @@ function onEngine(a) {
       const title = `${name} is ${a.climb ? 'climbing next to' : a.s.vToward > 0.05 ? 'heading to' : 'near'} ${the}`;
       sendFamily({ v: 2, level: 'notice', title, body: why, why: a.s.why, eventId: ev.id });
       A.today.mark(A.snap?.child?.floor, a.zone.kind);
+      countNearMiss(fixStore().tally, a.zone.id, Date.now());
+      if (A.mode === 'live') save();
       A.capture?.start(ev.id, a.now, { title, level: 'notice' });
       break;
     }
@@ -937,6 +941,9 @@ function renderEvents() {
 }
 function renderEventsCount() { const n = A.recorder.events.length; $('#evCount').hidden = !n; $('#evCount').textContent = String(n); }
 
+// Near-miss counts per hazard per day: kept with the settings when guarding, for the session in the demo room.
+const fixStore = () => (A.mode === 'live' ? { tally: settings.fixTally ||= {}, done: settings.fixDone ||= {} } : A.fix);
+
 // Today on the Insights tab (FEATURES C3): time spent and near-miss starts on the floor map, and the risk trace.
 function drawToday() {
   if (!A.engine || !A.today) return;
@@ -952,6 +959,9 @@ function renderInsights() {
   $('#story').textContent = A.advisor.story();
   const stat = (v, l) => `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`;
   $('#inStats').innerHTML = stat(ev.length, 'near misses') + stat(A.engine.stats.voicePrompts, 'voice prompts') + stat(stopped, 'stopped') + stat(fmtMin(A.engine.stats.aloneMs / 60000), 'alone');
+  renderFixes($('#fixList'), { ...fixStore(), zones: A.zones, now: Date.now(), onDone: id => {
+    fixStore().done[id] = dayOf(Date.now()); if (A.mode === 'live') save(); renderInsights();
+  } });
   const sugs = A.advisor.suggestions();
   $('#sugList').innerHTML = sugs.map(s => `<div class="sug"><b>${esc(s.title)}</b><p>${esc(s.detail)}</p><div class="row"><button class="btn primary sm" data-ok="${esc(s.id)}">Approve</button><button class="btn ghost sm" data-no="${esc(s.id)}">Not now</button></div></div>`).join('')
     + (A.advisor.applied.length ? `<p class="muted sm">Approved: ${A.advisor.applied.map(a => esc(a.title)).join('; ')}.</p>` : '')
