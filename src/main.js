@@ -1110,8 +1110,13 @@ function toNorm(e, clampIt) {
 }
 canvas.addEventListener('pointerdown', e => {
   const p = toNorm(e, false);
-  if (!p || A.mode !== 'live') return;
-  if (setup.isOpen) { if (setup.pointerDown(p) === 'capture') canvas.setPointerCapture(e.pointerId); return; }
+  if (!p || A.mode !== 'live' || !setup.isOpen) return;
+  if (setup.pointerDown(p) === 'capture') canvas.setPointerCapture(e.pointerId);
+});
+// Marking the child is a tap, not a press: on a phone a swipe that starts on the view scrolls the page.
+canvas.addEventListener('click', e => {
+  const p = toNorm(e, false);
+  if (!p || A.mode !== 'live' || setup.isOpen) return;
   const t = A.tracker.hit(p.u, p.v);
   if (t && A.tracker.markChild(t.id)) toast(`Marked as ${childName()}`, 'Nazar will follow this person as the child.');
 });

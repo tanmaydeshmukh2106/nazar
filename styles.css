@@ -635,6 +635,16 @@ a { color: var(--text); text-underline-offset: 3px; }
 }
 /* The frame rate means nothing while setup runs the camera slowly on purpose. */
 #monitor.in-setup #chipFps { display: none; }
+/* Guarding on a phone held upright: one page that scrolls. The camera view scrolls away and the tab bar stays at the
+   top, so a tab gets the whole screen. A swipe that starts on the camera view scrolls too (marking the child is a
+   tap). Setup keeps its own layout, with the step's button always in reach. */
+@media (max-width: 900px) and (orientation: portrait) {
+  #monitor:not(.in-setup) { display: block; overflow-y: auto; overscroll-behavior-y: contain; }
+  #monitor:not(.in-setup) .mon-body { display: block; }
+  #monitor:not(.in-setup) .tabs { position: sticky; top: 0; z-index: 6; }
+  #monitor:not(.in-setup) .pane { flex: none; overflow: visible; padding-bottom: calc(var(--s5) + env(safe-area-inset-bottom, 0px)); }
+  #monitor:not(.in-setup) #view { touch-action: pan-y; }
+}
 @media (max-height: 520px) and (orientation: landscape) {
   .mon-body { grid-template-columns: minmax(0, 1fr) 330px; }
   .mon-head { min-height: 44px; padding: 4px 10px; }
