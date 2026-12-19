@@ -46,6 +46,14 @@ button[data-hold].danger::before { background: var(--escalate); }
   button[data-hold].hold-active::before { transition: transform var(--hold-duration) linear !important; }
   button[data-hold].hold-return::before { transition: transform 200ms linear !important; }
 }
+@keyframes nz-squash {
+  40% { scale: 1.35 .8; }
+  100% { scale: 1 1; }
+}
+.toggle input.squash::after { animation: nz-squash 280ms cubic-bezier(.3, 1.4, .5, 1); }
+@media (prefers-reduced-motion: reduce) {
+  .toggle input.squash::after { animation: none; }
+}
 `;
 
 export class HoldTimer {
@@ -110,6 +118,7 @@ export function enhance(root = document) {
   const activeHolds = new Set();
   const passedClicks = new WeakSet();
   const returnTransitions = new Set();
+  const toggleTimers = new Map();
   const view = doc.defaultView;
   const resizeObserver = new ResizeObserver(entries => {
     for (const { target } of entries) {
@@ -268,6 +277,18 @@ export function enhance(root = document) {
     for (const state of activeHolds) releaseHold(state);
   }
 
+  function onToggleChange(event) {
+    const input = event.target;
+    if (!input?.matches?.('.toggle input[type="checkbox"]') || (root !== doc && !root.contains(input))) return;
+    if (view.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    clearTimeout(toggleTimers.get(input));
+    input.classList.add('squash');
+    toggleTimers.set(input, setTimeout(() => {
+      input.classList.remove('squash');
+      toggleTimers.delete(input);
+    }, 280));
+  }
+
   function guardClick(event) {
     const button = buttonFrom(event.target);
     if (!button) return;
@@ -319,6 +340,7 @@ export function enhance(root = document) {
   doc.addEventListener('keyup', onKeyUp);
   doc.addEventListener('click', guardClick, true);
   view.addEventListener('blur', onWindowBlur);
+  doc.addEventListener('change', onToggleChange);
 
   const stop = () => {
     observer.disconnect();
@@ -334,6 +356,11 @@ export function enhance(root = document) {
       transition.button.classList.remove('hold-return');
     }
     returnTransitions.clear();
+    for (const [input, timeout] of toggleTimers) {
+      clearTimeout(timeout);
+      input.classList.remove('squash');
+    }
+    toggleTimers.clear();
     for (const [button, metadata] of holdButtons) {
       if (metadata.description === null) button.removeAttribute('aria-description');
       else button.setAttribute('aria-description', metadata.description);
@@ -351,6 +378,7 @@ export function enhance(root = document) {
     doc.removeEventListener('keyup', onKeyUp);
     doc.removeEventListener('click', guardClick, true);
     view.removeEventListener('blur', onWindowBlur);
+    doc.removeEventListener('change', onToggleChange);
     doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter(item => item !== sheet);
     instances.delete(root);
   };
