@@ -765,6 +765,9 @@ const setup = new Setup({
     $('#tabs').hidden = open;
     for (const p of ['live', 'events', 'insights', 'settings']) $('#pane-' + p).hidden = open || A.tab !== p;
     $('#pane-setup').hidden = !open;
+    // Setup's own panel says where you are; the guarding screen button does nothing until setup is done.
+    $('#monitor').classList.toggle('in-setup', open);
+    $('#gvLive').hidden = open || A.mode !== 'live';
     if (!open) setTab('live');
   },
   done: () => toast('Guarding', `Watching ${A.zones.length} ${A.zones.length === 1 ? 'danger' : 'dangers'}. Tap your child on screen to mark them.`),

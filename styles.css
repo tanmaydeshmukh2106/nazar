@@ -585,7 +585,21 @@ a { color: var(--text); text-underline-offset: 3px; }
   .gate-card { padding: var(--s4); }
   .stats { grid-template-columns: repeat(2, 1fr); }
   .chips .chip#chipBattery { display: none; }
+  /* One row for the head where it fits, two at most: the guarding screen button stays next to the name. */
+  .mon-head { gap: 6px var(--s2); padding: 6px var(--s2); min-height: 48px; }
+  #gvLive { order: 2; margin-left: auto; }
+  .chips { order: 3; }
+  /* Setup on a phone: no status card (the step panel says where you are), a shorter camera view, and the step's
+     main button always in reach at the bottom. */
+  #monitor.in-setup #status { display: none; }
+  #monitor.in-setup .view-wrap { max-height: 40vh; max-height: 40svh; }
+  #monitor.in-setup .setup { gap: var(--s3); }
+  #monitor.in-setup .setup h2 { font-size: 19px; }
+  #monitor.in-setup .setup-foot { position: sticky; bottom: calc(-1 * var(--s3)); z-index: 2; margin: 0 calc(-1 * var(--s3)) calc(-1 * var(--s3));
+    padding: var(--s2) var(--s3) var(--s3); background: var(--ink-0); border-top: 1px solid var(--line); }
 }
+/* The frame rate means nothing while setup runs the camera slowly on purpose. */
+#monitor.in-setup #chipFps { display: none; }
 @media (max-height: 520px) and (orientation: landscape) {
   .mon-body { grid-template-columns: minmax(0, 1fr) 330px; }
   .mon-head { min-height: 44px; padding: 4px 10px; }
