@@ -8,6 +8,7 @@ Track: Smart Living. iQOO Builders Cup, India Edition. Team lmaoxd.
 
 - **Live app: https://tanmaydeshmukh2106.github.io/nazar/** (Chrome on an Android phone or a computer)
 - **Demo room: https://tanmaydeshmukh2106.github.io/nazar/#/sim** (a simulated home, no camera needed)
+- **Pitch deck (PDF): https://tanmaydeshmukh2106.github.io/nazar/docs/Nazar-deck.pdf**
 
 ## Verify it in two minutes
 
