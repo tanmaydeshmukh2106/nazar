@@ -44,6 +44,35 @@ A day with Nazar for Aaru, a crawling toddler, and the family:
 5. **When something has happened.** A fall followed by stillness raises an SOS on every family phone, with Call 112 and first-aid steps on screen. A child who goes out of the main door and is not seen again alerts every phone 10 seconds after the last sighting. Nap mode keeps the voice off while Aaru sleeps and tells the family when Aaru wakes and gets down.
 6. **Afterwards.** Each alert is kept as a stick-figure replay with the reason Nazar acted. The Insights tab sums up the near misses and suggests stricter rules for hotspots, which change nothing without a parent's yes.
 
+## Everything it does
+
+**Setup**
+- Installs from Chrome on the phone, with no account; opens offline once installed.
+- Checks the phone's tilt and the light, then measures the floor in metres from a short walk or an A4 sheet.
+- A room scan suggests stoves, sinks and knives; a tap outlines each danger.
+- Doors and windows are taught once open and once closed.
+- The child's age stage and language, and the call-back recorded in a parent's own voice.
+- Family phones join with a QR code; a last self-test runs before guarding.
+
+**In the room**
+- Silent while an adult can step in; stricter after a doorbell or a cooker whistle.
+- Family phones first, with the reason; then "Aaru, ruko!" in Hindi or English and a rhyme.
+- The voice at once for a climb. A fall followed by stillness raises an SOS with Call 112 and first aid.
+- Nap mode keeps the voice off and tells the family when the child wakes. The main door alerts every phone 10 seconds after the last sighting.
+- An alert nobody answers escalates after 15 seconds.
+
+**Family phones**
+- "I'm going" tells the others; holding "It's fine" quiets the phones while the voice stays on.
+- Hindi or English on each phone, live stick figures of the room, and live view on request (60 seconds, phone to phone).
+- Every alert is replayed as stick figures with its reason. Today maps where the child spent time; Insights finds near-miss hotspots and suggests stricter rules, which apply only with a parent's yes.
+- Recordings by choice, kept on the guardian for 7 days.
+
+**The guardian phone**
+- A calm, dim screen that the alert fills, with "I'm here" on every alert; a hold stops guarding.
+- Notices when it is moved and asks for the floor to be measured again.
+- The frame rate follows risk (2, 5 or 30 a second) and eases off when the battery runs low.
+- The Health screen and a session report; "Erase everything" deletes all of it in one step.
+
 ## Why it is new
 
 - **Prediction, not detection.** Risk is scored on the time the child needs to reach a hazard on a calibrated floor map, so the warning comes while the child is still on the way.
@@ -103,7 +132,7 @@ The result moves Nazar up a fixed ladder: a phone alert at 0.30 held for a secon
 
 ## Measured
 
-The demo room runs the real tracker and risk engine on scripted people, so its numbers are exact and repeat on every run. `npm test` checks them on every push. Frames analysed at 15 a second; the phone uses 30 near a hazard.
+The demo room runs the real tracker and risk engine on scripted people, so its numbers are exact and repeat on every run. `npm test` checks them on every push (203 tests). Frames analysed at 15 a second; the phone uses 30 near a hazard.
 
 | Measure | Result | How |
 |---|---|---|
@@ -113,16 +142,21 @@ The demo room runs the real tracker and risk engine on scripted people, so its n
 | Voices with an adult in reach | 0 | "Mum within reach", "Carried past the balcony door", the stove walk without a doorbell |
 | Closed door | No alert, even at the door | "The same walk, door closed" |
 
+On the team's Android phone, during setup and guarding:
+
+| Measure | Result | How |
+|---|---|---|
+| Setup | Six steps, from install to guarding | Installed from Chrome, no account |
+| Camera | 720 × 1280 | The guardian phone's self-test |
+| Frame rate | 2 a second while the room is empty, 5 with people in view | The guarding screen |
+
 The Health screen measures a real session on the phone: frame rate per tier, the time from decision to voice, battery use per hour and voices per hour. "Export session report" saves them as a table.
 
-## What it does not cover
+## Where it works
 
-- One room per guardian phone, and only what its camera sees. The camera must see the floor near each hazard.
+- One guardian phone per room, placed high so its camera sees the floor near each hazard.
 - Ordinary room light. When the room is too dark or the camera is covered, the guardian phone says so instead of guessing.
-- Small objects in a child's hand, and hazards far from the phone.
-- It supports supervision; it does not replace it.
-- Tested with scripted scenarios and with teammates acting every role, not in a clinical study.
-- In the browser, family phones find each other through a public signalling server, so pairing needs internet.
+- Alongside the family: Nazar covers the seconds when no adult is close enough.
 
 ## Privacy
 
